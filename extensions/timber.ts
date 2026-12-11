@@ -1,6 +1,6 @@
 /**
  * Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, and open a worktree's pull request, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.
- * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--repo` resolve, and a linked session that Pi starts in a worktree's folder.
+ * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, and a linked session that Pi starts in a worktree's folder.
  */
 import { execFile as execFileCb, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -1582,13 +1582,15 @@ type TodoList = {
 };
 
 // The arguments that name one TODO list: the positional worktree selector,
-// and the flag for the repository's shared list. `timber todo` resolves both
-// the worktree and the file, so nothing here guesses a path.
+// and the flag for the worktree list. Current timber reads the repository
+// list by default, so a worktree scope needs `--worktree` and a repository
+// scope needs no flag. `timber todo` resolves both the worktree and the
+// file, so nothing here guesses a path.
 function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
   checkRepoName(repo);
   checkBranchName(name, "worktree name");
   const argv = ["todo", `${name}@${repo}`];
-  if (scope === "repo") argv.push("--repo");
+  if (scope === "worktree") argv.push("--worktree");
   return argv;
 }
 
@@ -1610,20 +1612,11 @@ function cliMessage(
   return (one || fallback).slice(0, 400);
 }
 
-// The error of a `timber todo` call. A repository list needs timber 0.22.0,
-// which added `--repo`: an older timber answers with an unknown flag, and that
-// is worth naming, because the person can install the newer one.
 function todoFailure(
   result: { stdout: string; stderr: string; code: number },
   fallback: string,
 ): Error {
-  const message = cliMessage(result, fallback);
-  if (/unknown flag/i.test(message) && /repo/i.test(message)) {
-    return new Error(
-      "Repository TODOs need timber 0.22.0 or newer; upgrade timber, then refresh.",
-    );
-  }
-  return new Error(message);
+  return new Error(cliMessage(result, fallback));
 }
 
 // The `timber todo --json` document, with each item's depth resolved from the

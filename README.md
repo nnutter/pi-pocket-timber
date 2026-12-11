@@ -8,7 +8,7 @@ Wraps the `timber` CLI on the server (with `gh` for pull requests, and `gh stack
 
 ## Requirements
 
-- [`timber`](https://github.com/nnutter/timber) 0.22.0 or newer on the machine Pi Pocket runs on (`timber pr create`, and `timber todo --repo` for the repository's TODO list; an older timber shows the worktree's list and says why the other one is missing), and 0.23.0 or newer for `timber bump`, which the `timber_bump` tool runs
+- [`timber`](https://github.com/nnutter/timber) 0.22.0 or newer on the machine Pi Pocket runs on (`timber pr create`, `timber todo` for the repository's TODO list, and `timber todo --worktree` for the worktree's list; without `--worktree`, timber shows the repository's list), and 0.23.0 or newer for `timber bump`, which the `timber_bump` tool runs
 - [`gh`](https://cli.github.com/) signed in, to read and merge pull requests (`gh auth login`)
 - [`gh stack`](https://github.com/github/gh-stack) to merge a stack of pull requests (`gh extension install github/gh-stack`); without it, the page still reads stacks and merges a single PR, but a stack's merge buttons fail with gh's message
 - `git` (for the worktree's commits and push state)
@@ -50,7 +50,7 @@ Write the sidecar again after the files change: it records their hashes.
   The button's color says what it will do: periwinkle removes, green merges or acts on a clean worktree, amber is a dirty worktree or checks still running, red is a failed check run or a branch that must be synced first
 - **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree and a toggle for the list that its repository shares with every worktree of that repository.
   A task is added in one field, ticked to done, or removed with two taps; nested tasks stay indented, and done tasks are struck through.
-  The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the repository's `TODO.repo.md`: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --repo --path` resolve them.
+  The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the repository's `TODO.repo.md`: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --worktree --path` resolve them.
 - **Open**: opens the worktree's session, or starts a plain one in its folder, titled `name@repo`, when the folder has none.
   The session it opens is the newest one in that folder with that title, so opening a worktree again continues the work left in it, and a person's own session in the same folder does not take over the button.
   The worktrees screen goes so that the session shows: the page at any width, and a panel too on a screen too narrow to dock it beside the conversation
