@@ -1,28 +1,28 @@
 {
   "name": "timber",
   "title": "Timber",
-  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, and open a worktree's pull request, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.",
+  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, open a worktree's pull request, and read the AI subscription usage that `timber quotas` reports, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.",
   "tags": ["git", "worktree", "pull-request", "review", "todo"],
   "author": {
     "name": "Nathan Nutter",
     "github": "nnutter"
   },
-  "version": "1.4.0",
+  "version": "1.5.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "a1680f48c1cc0e5520447db4f7d7ba8ec6431c4b",
+    "commit": "74ec106a833605bbfd89e7bc69238299324fe135",
     "path": "extensions"
   },
   "files": [
     {
       "name": "timber.ts",
-      "sha256": "8c305217504160d6a0dd5e480aa75c1e4bbb199e100285ca957a4f9bba55afba",
-      "size": 108807
+      "sha256": "db82e5a51a5b7f8365bfde5fde6a48609baf59815f627ddfe18bdc094748ae59",
+      "size": 110791
     },
     {
       "name": "timber/index.js",
-      "sha256": "88cd5f6899fb5e3102845d23f13003691770ca907c8f253447db30085fa4dbaa",
-      "size": 95766
+      "sha256": "9c39715970c6dc8ff678f913f407b4eefd87447fe4143ee02c18c4748203e677",
+      "size": 107611
     }
   ],
   "pocketApi": 2,
@@ -50,6 +50,7 @@
       "GET folder",
       "GET sessions",
       "GET todo",
+      "GET quotas",
       "POST fetch",
       "POST create",
       "POST repositories",
