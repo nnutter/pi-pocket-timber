@@ -7,8 +7,8 @@ prettier = "latest"
 tombi = "latest"
 yamlfmt = "latest"
 gitleaks = "latest"
-"go:github.com/nnutter/timber" = "latest"
-"github:nnutter/mdlint" = "latest"
+"github:nnutter/timber" = { version = "latest", minimum_release_age = "0" }
+"github:nnutter/mdlint" = { version = "latest", minimum_release_age = "0" }
 
 [tasks.all]
 description = "Run fix and check"
