@@ -2429,6 +2429,336 @@ export default function setup(pocket) {
     </section>`;
   }
 
+  // The AI subscription usage `timber quotas --json` reports: one section per
+  // plan, each limit with its label, percent used, and reset time. The data is
+  // the JSON alone; nothing here draws a terminal. A report that failed keeps
+  // its failed state, and a field the JSON lacks is treated as absent.
+  function QuotasPage() {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    // Refresh choices in minutes, matching the `--tui` keys 1, 5, and 0. The
+    // default is 5, as in the TUI.
+    const [minutes, setMinutes] = useState(5);
+    const [refreshing, setRefreshing] = useState(false);
+    // The request in flight, so a new read or an unmount stops the old one.
+    const control = useRef(null);
+
+    const load = async (fresh) => {
+      if (control.current) control.current.abort();
+      const next = new AbortController();
+      control.current = next;
+      setRefreshing(true);
+      try {
+        const answer = await pocket.api(
+          fresh ? "quotas?fresh=1" : "quotas",
+          undefined,
+          { signal: next.signal },
+        );
+        if (next.signal.aborted) return;
+        setData(answer);
+        setError(null);
+      } catch (failure) {
+        if (next.signal.aborted) return;
+        setError(
+          failure && failure.message ? failure.message : "Quotas failed",
+        );
+      } finally {
+        if (!next.signal.aborted) setRefreshing(false);
+      }
+    };
+
+    useEffect(() => {
+      void load(false);
+      const timer = setInterval(() => {
+        void load(false);
+      }, minutes * 60_000);
+      return () => {
+        clearInterval(timer);
+        if (control.current) control.current.abort();
+      };
+    }, [minutes]);
+
+    // How long ago a clock reading was, as the worktrees page counts it.
+    const ago = (value) => {
+      const at = Date.parse(value);
+      if (!Number.isFinite(at)) return "";
+      const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+      if (s < 60) return `${s}s ago`;
+      const m = Math.floor(s / 60);
+      if (m < 60) return `${m}m ago`;
+      return `${Math.floor(m / 60)}h ago`;
+    };
+
+    // The time left in a window as a short duration: "16d 2h", "3h 10m",
+    // or "now" when the reset is at hand.
+    const left = (ms) => {
+      const total = Math.max(0, Math.round(ms / 60000));
+      if (total === 0) return "now";
+      const days = Math.floor(total / 1440);
+      const hours = Math.floor((total % 1440) / 60);
+      const rest = total % 60;
+      if (days > 0 && hours > 0) return `${days}d ${hours}h`;
+      if (days > 0) return `${days}d`;
+      if (hours > 0 && rest > 0) return `${hours}h ${rest}m`;
+      if (hours > 0) return `${hours}h`;
+      return `${total}m`;
+    };
+
+    // A balance in the short money form: a symbol for the common currencies,
+    // or the code and the amount when none fits.
+    const money = (balance) => {
+      const symbols = { USD: "$", CNY: "¥", EUR: "€", GBP: "£" };
+      const code =
+        typeof balance.currency === "string" && balance.currency !== ""
+          ? balance.currency
+          : "CNY";
+      const value = typeof balance.total === "number" ? balance.total : 0;
+      const symbol = symbols[code];
+      return symbol
+        ? `${symbol}${value.toFixed(2)}`
+        : `${code} ${value.toFixed(2)}`;
+    };
+
+    // The percent used. Near a whole number reads whole; otherwise a decimal
+    // place keeps the value honest.
+    const percentText = (value) => {
+      const percent = typeof value === "number" ? value : 0;
+      const rounded = Math.round(percent);
+      if (Math.abs(percent - rounded) < 0.1) return `${rounded}%`;
+      return `${Math.round(percent * 10) / 10}%`;
+    };
+
+    // The reset clock in local short form: "Dec 27, 2:37 AM".
+    const resetText = (value) => {
+      const at = new Date(value);
+      if (Number.isNaN(at.getTime())) return "";
+      return at.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    };
+
+    const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+    const minuteButton = (choice) =>
+      html`<button
+        type="button"
+        class=${minutes === choice ? "on" : ""}
+        aria-pressed=${minutes === choice}
+        onClick=${() => setMinutes(choice)}
+      >
+        ${choice}m
+      </button>`;
+
+    if (!data && !error) {
+      return html`<${Loader} label="Reading quotas" />`;
+    }
+
+    const reports = data && Array.isArray(data.reports) ? data.reports : [];
+    const fetchedMs =
+      data && typeof data.fetchedAt === "string"
+        ? Date.parse(data.fetchedAt)
+        : Number.NaN;
+
+    const renderLimit = (limit, balanceText, first) => {
+      const label =
+        typeof limit.label === "string" && limit.label !== ""
+          ? limit.label
+          : "Limit";
+      const percent = typeof limit.percent === "number" ? limit.percent : 0;
+      const resetsAt =
+        typeof limit.resetsAt === "string" ? limit.resetsAt : null;
+      const level =
+        limit.level === "critical" || limit.level === "warning"
+          ? limit.level
+          : "ok";
+      const windowMs = typeof limit.windowMs === "number" ? limit.windowMs : 0;
+      const leftMs =
+        resetsAt !== null && Number.isFinite(fetchedMs)
+          ? Date.parse(resetsAt) - fetchedMs
+          : Number.NaN;
+      const text = resetText(resetsAt || "");
+      const fill =
+        level === "critical"
+          ? "var(--err)"
+          : level === "warning"
+            ? "var(--warn)"
+            : "var(--accent)";
+      const shown = first && balanceText ? `${label} (${balanceText})` : label;
+      // The elapsed fraction of the window: one minus the time left over the
+      // window, clamped, with its tick. No window or no reset means no tick.
+      const fraction =
+        windowMs > 0 && Number.isFinite(leftMs)
+          ? clamp(1 - leftMs / windowMs, 0, 1)
+          : null;
+      return html`<div
+        style=${{ display: "flex", flexDirection: "column", gap: "5px" }}
+      >
+        <div style=${{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+          <span style=${{ minWidth: "0" }}>${shown}</span>
+          ${
+            Number.isFinite(leftMs) &&
+            html`<span class="small muted" style=${{ flex: "none" }}
+              >${left(leftMs)}</span
+            >`
+          }
+          ${
+            text &&
+            html`<span class="small muted" style=${{ flex: "none" }}
+              >${text}</span
+            >`
+          }
+          <span style=${{ marginLeft: "auto", flex: "none" }}
+            >${percentText(percent)}</span
+          >
+        </div>
+        <div
+          role="img"
+          aria-label=${`${label}: ${percentText(percent)} used`}
+          style=${{ height: "8px", borderRadius: "4px", background: "var(--card)" }}
+        >
+          <div
+            style=${{ height: "100%", width: `${clamp(percent, 0, 100)}%`, borderRadius: "4px", background: fill }}
+          ></div>
+        </div>
+        ${
+          fraction !== null &&
+          html`<div
+            style=${{ position: "relative", height: "2px", background: "var(--line)", borderRadius: "1px" }}
+          >
+            <span
+              aria-hidden="true"
+              style=${{ position: "absolute", left: `${fraction * 100}%`, top: "-3px", width: "1px", height: "8px", background: "var(--muted)" }}
+            ></span>
+          </div>`
+        }
+      </div>`;
+    };
+
+    const renderReport = (report) => {
+      if (!report || typeof report !== "object") return null;
+      const name =
+        typeof report.name === "string" && report.name !== ""
+          ? report.name
+          : "Unknown";
+      const failed = report.ok !== true;
+      const limits = Array.isArray(report.limits) ? report.limits : [];
+      const notes = Array.isArray(report.notes)
+        ? report.notes.filter((note) => typeof note === "string")
+        : [];
+      const balanceText =
+        report.balance && typeof report.balance === "object"
+          ? money(report.balance)
+          : null;
+      return html`<section
+        key=${name}
+        style=${{ display: "flex", flexDirection: "column", gap: "10px" }}
+      >
+        <div style=${{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span style=${{ flex: "none", fontWeight: "600" }}>${name}</span>
+          <span
+            aria-hidden="true"
+            style=${{ flex: "1", height: "1px", background: "var(--line)" }}
+          ></span>
+        </div>
+        ${
+          failed
+            ? html`<p
+                class="small"
+                role="status"
+                style=${{ color: "var(--err)", margin: 0 }}
+              >
+                ${
+                  typeof report.error === "string" && report.error !== ""
+                    ? report.error
+                    : "Failed to read this plan."
+                }
+              </p>`
+            : limits.length > 0
+              ? limits.map((limit, at) =>
+                  renderLimit(limit, balanceText, at === 0),
+                )
+              : balanceText
+                ? html`<p class="small muted" style=${{ margin: 0 }}>
+                    Balance ${balanceText}
+                  </p>`
+                : null
+        }
+        ${
+          !failed &&
+          notes.map(
+            (note, at) =>
+              html`<p key=${at} class="small muted" style=${{ margin: 0 }}>
+                ${note}
+              </p>`,
+          )
+        }
+      </section>`;
+    };
+
+    return html`<section
+      style=${{
+        display: "flex",
+        flexDirection: "column",
+        gap: "12px",
+        height: "100%",
+        padding: "12px 12px 0",
+        fontSize: "13px",
+      }}
+    >
+      <div
+        style=${{ display: "flex", alignItems: "center", gap: "8px", flex: "none", flexWrap: "wrap" }}
+      >
+        <div class="segmented" role="group" aria-label="Refresh every">
+          ${minuteButton(1)}${minuteButton(5)}${minuteButton(10)}
+        </div>
+        <button
+          type="button"
+          class="button small"
+          disabled=${refreshing}
+          onClick=${() => void load(true)}
+        >
+          ${
+            refreshing
+              ? html`<${Spinner} label="Refreshing quotas" />`
+              : "Refresh now"
+          }
+        </button>
+        <span
+          class="small muted"
+          aria-live="polite"
+          style=${{ marginLeft: "auto" }}
+          >${
+            data && typeof data.fetchedAt === "string" && ago(data.fetchedAt)
+              ? `Updated ${ago(data.fetchedAt)}`
+              : ""
+          }</span
+        >
+      </div>
+      <div
+        style=${{ flex: "1", minHeight: "0", overflowY: "auto", display: "flex", flexDirection: "column", gap: "14px" }}
+      >
+        ${
+          error &&
+          html`<div class="error-box" role="alert">
+            ${error}
+            <button
+              type="button"
+              class="button small"
+              onClick=${() => void load(true)}
+              style=${{ marginLeft: "8px" }}
+            >
+              Retry
+            </button>
+          </div>`
+        }
+        ${reports.map(renderReport)}
+      </div>
+    </section>`;
+  }
+
   pocket.page({
     id: "timber",
     title: "Worktrees",
@@ -2466,6 +2796,25 @@ export default function setup(pocket) {
     keywords: ["todo", "task", "checklist", "timber"],
     page: "todos",
   });
+
+  pocket.page({
+    id: "quotas",
+    title: "Quotas",
+    component: QuotasPage,
+  });
+  // The session menu row is the one entry for this page: the page is for the
+  // session it is opened from, so it shows only where a session is open. The
+  // group field is experimental since 0.21.0, and this plugin needs 0.28.0
+  // or newer, so the call is guarded as pocket.panel is.
+  if (typeof pocket.menu === "function") {
+    pocket.menu({
+      id: "quotas",
+      label: "Quotas",
+      hint: "AI subscription usage",
+      group: "session",
+      page: "quotas",
+    });
+  }
 
   // The panel is a second surface for a wide screen: a button in the top bar
   // and one in the places. The rail button and the launcher use the page
