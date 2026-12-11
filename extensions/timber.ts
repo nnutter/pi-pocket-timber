@@ -121,6 +121,17 @@ let prCacheStale = false;
 let prRefresh: { again: boolean; done: Promise<void> } | null = null;
 const PR_CACHE_TTL = 60_000;
 
+// The parsed `timber quotas --json` document, shared by every open Quotas page.
+// In-memory only: a reload reads it again.
+// A read that arrived while the cache was fresh answers from it, so open tabs
+// do not hammer the providers; `fresh=1` on the route bypasses it.
+type QuotasDocument = {
+  fetchedAt: string | null;
+  reports: Array<Record<string, unknown>>;
+};
+let quotasCache: { at: number; document: QuotasDocument } | null = null;
+const QUOTAS_CACHE_TTL = 30_000;
+
 // Drop a row's cached read, so that the next read of it starts fresh.
 function forgetRow(repo: string, name: string): void {
   if (!prCache) return;
@@ -2406,6 +2417,42 @@ export default function createTimber(host: unknown, web: Web) {
         error instanceof Error ? error.message : "timber failed",
       );
     }
+  });
+
+  web.route("GET", "quotas", async (request): Promise<QuotasDocument> => {
+    // The default report, matching the `--tui` default: no `--rolling` flag
+    // here. The TUI re-check of a 0 percent window is that process's work and
+    // stays there; this route only reads the report once.
+    const fresh = request.query.get("fresh") === "1";
+    if (
+      !fresh &&
+      quotasCache !== null &&
+      Date.now() - quotasCache.at < QUOTAS_CACHE_TTL
+    ) {
+      return quotasCache.document;
+    }
+    const result = await runTimber(["quotas", "--json"]);
+    if (result.code !== 0) {
+      throw web.error(
+        502,
+        `timber quotas --json failed: ${result.stderr.trim() || `exit ${result.code}`}`,
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      throw web.error(502, "timber quotas --json failed: not JSON");
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed["reports"])) {
+      throw web.error(502, "timber quotas --json failed: unexpected shape");
+    }
+    // The document passes through as read, field by field: a missing or new
+    // field in a report is for the page to tolerate, not for this route to
+    // reject. Only the shape above is checked.
+    const document = parsed as QuotasDocument;
+    quotasCache = { at: Date.now(), document };
+    return document;
   });
 
   web.route(
