@@ -1,6 +1,6 @@
 /**
- * Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, and open a worktree's pull request, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.
- * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--repo` resolve, and a linked session that Pi starts in a worktree's folder.
+ * Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, open a worktree's pull request, and read the AI subscription usage that `timber quotas` reports, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.
+ * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, the AI subscription usage of every signed-in plan from `timber quotas --json`, and a linked session that Pi starts in a worktree's folder.
  */
 import { execFile as execFileCb, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -120,6 +120,17 @@ let prCacheStale = false;
 // answer for it.
 let prRefresh: { again: boolean; done: Promise<void> } | null = null;
 const PR_CACHE_TTL = 60_000;
+
+// The parsed `timber quotas --json` document, shared by every open Quotas page.
+// In-memory only: a reload reads it again.
+// A read that arrived while the cache was fresh answers from it, so open tabs
+// do not hammer the providers; `fresh=1` on the route bypasses it.
+type QuotasDocument = {
+  fetchedAt: string | null;
+  reports: Array<Record<string, unknown>>;
+};
+let quotasCache: { at: number; document: QuotasDocument } | null = null;
+const QUOTAS_CACHE_TTL = 30_000;
 
 // Drop a row's cached read, so that the next read of it starts fresh.
 function forgetRow(repo: string, name: string): void {
@@ -407,7 +418,7 @@ async function createWorktree(
   }
 
   const target = branch ? `${branch}@${repo}` : `@${repo}`;
-  const argv = ["create", target, "--no-herdr"];
+  const argv = ["create", target];
   if (up) argv.push("--upstream", up);
   const result = await runTimber(argv);
   // The prompt section's cached folders are older than this worktree, whatever
@@ -1582,13 +1593,15 @@ type TodoList = {
 };
 
 // The arguments that name one TODO list: the positional worktree selector,
-// and the flag for the repository's shared list. `timber todo` resolves both
-// the worktree and the file, so nothing here guesses a path.
+// and the flag for the worktree list. Current timber reads the repository
+// list by default, so a worktree scope needs `--worktree` and a repository
+// scope needs no flag. `timber todo` resolves both the worktree and the
+// file, so nothing here guesses a path.
 function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
   checkRepoName(repo);
   checkBranchName(name, "worktree name");
   const argv = ["todo", `${name}@${repo}`];
-  if (scope === "repo") argv.push("--repo");
+  if (scope === "worktree") argv.push("--worktree");
   return argv;
 }
 
@@ -1610,20 +1623,11 @@ function cliMessage(
   return (one || fallback).slice(0, 400);
 }
 
-// The error of a `timber todo` call. A repository list needs timber 0.22.0,
-// which added `--repo`: an older timber answers with an unknown flag, and that
-// is worth naming, because the person can install the newer one.
 function todoFailure(
   result: { stdout: string; stderr: string; code: number },
   fallback: string,
 ): Error {
-  const message = cliMessage(result, fallback);
-  if (/unknown flag/i.test(message) && /repo/i.test(message)) {
-    return new Error(
-      "Repository TODOs need timber 0.22.0 or newer; upgrade timber, then refresh.",
-    );
-  }
-  return new Error(message);
+  return new Error(cliMessage(result, fallback));
 }
 
 // The `timber todo --json` document, with each item's depth resolved from the
@@ -2413,6 +2417,42 @@ export default function createTimber(host: unknown, web: Web) {
         error instanceof Error ? error.message : "timber failed",
       );
     }
+  });
+
+  web.route("GET", "quotas", async (request): Promise<QuotasDocument> => {
+    // The default report, matching the `--tui` default: no `--rolling` flag
+    // here. The TUI re-check of a 0 percent window is that process's work and
+    // stays there; this route only reads the report once.
+    const fresh = request.query.get("fresh") === "1";
+    if (
+      !fresh &&
+      quotasCache !== null &&
+      Date.now() - quotasCache.at < QUOTAS_CACHE_TTL
+    ) {
+      return quotasCache.document;
+    }
+    const result = await runTimber(["quotas", "--json"]);
+    if (result.code !== 0) {
+      throw web.error(
+        502,
+        `timber quotas --json failed: ${result.stderr.trim() || `exit ${result.code}`}`,
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      throw web.error(502, "timber quotas --json failed: not JSON");
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed["reports"])) {
+      throw web.error(502, "timber quotas --json failed: unexpected shape");
+    }
+    // The document passes through as read, field by field: a missing or new
+    // field in a report is for the page to tolerate, not for this route to
+    // reject. Only the shape above is checked.
+    const document = parsed as QuotasDocument;
+    quotasCache = { at: Date.now(), document };
+    return document;
   });
 
   web.route(

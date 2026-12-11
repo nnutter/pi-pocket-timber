@@ -52,6 +52,7 @@ fi
 '''
 
 [tasks.check]
+alias = ["validate"]
 description = "Check all files without writing fixes"
 run = "hk check --all"
 

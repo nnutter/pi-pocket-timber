@@ -1,28 +1,28 @@
 {
   "name": "timber",
   "title": "Timber",
-  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, and read and merge the pull requests of a worktree's stack, from pages and panels.",
+  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, open a worktree's pull request, and read the AI subscription usage that `timber quotas` reports, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.",
   "tags": ["git", "worktree", "pull-request", "review", "todo"],
   "author": {
     "name": "Nathan Nutter",
     "github": "nnutter"
   },
-  "version": "1.4.0",
+  "version": "1.5.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "3e84153719deccc6966434c97fd6b6380995519d",
+    "commit": "a155a4d63183e321c66c46ff25109ffc7857c74a",
     "path": "extensions"
   },
   "files": [
     {
       "name": "timber.ts",
-      "sha256": "3cd7a6fc20d286a5895b84639b074890f54ba8c36908816ceb1d1fdc50017662",
-      "size": 107451
+      "sha256": "db82e5a51a5b7f8365bfde5fde6a48609baf59815f627ddfe18bdc094748ae59",
+      "size": 110791
     },
     {
       "name": "timber/index.js",
-      "sha256": "caf23ef7c91718166e985db134833036d006407031a39d991b2eda50826f7190",
-      "size": 96735
+      "sha256": "9b6e3f8eb692a244a5919469d581dd7b9ae2555fe3dd04cc4d6524df48da1499",
+      "size": 107617
     }
   ],
   "pocketApi": 2,
@@ -50,12 +50,16 @@
       "GET folder",
       "GET sessions",
       "GET todo",
+      "GET quotas",
       "POST fetch",
       "POST create",
       "POST repositories",
+      "POST repo-rename",
+      "POST repo-remove",
       "POST pr",
       "POST push",
       "POST merge",
+      "POST start-session",
       "POST remove",
       "POST todo-add",
       "POST todo-toggle",
