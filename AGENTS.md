@@ -10,7 +10,7 @@ Work in this repo. `~/.pi-pocket/extensions/` is a deployment target, not a work
 ## Workflow
 
 1. Edit here.
-1. Verify: `mise run check` (prettier, mdlint, gitleaks, pkl, tombi, yamlfmt — CI runs the same).
+1. Verify: `mise run check` (hk check — CI runs the same).
 1. `tsc` is NOT gated here: it needs Pi Pocket's private `_pocket.d.ts`, so type errors only surface on extension load.
    Reload the live install after deploying and watch for load errors.
 1. Commit in small, single-purpose commits.
