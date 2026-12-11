@@ -2802,9 +2802,15 @@ export default function setup(pocket) {
     title: "Quotas",
     component: QuotasPage,
   });
-  // The app menu row is the one entry for this page: quotas are account-wide,
-  // not per-session, so the row takes the default App group and shows with no
-  // session open. The call is guarded as pocket.panel is.
+  pocket.rail({
+    id: "quotas",
+    title: "Quotas",
+    icon: "pulse",
+    page: "quotas",
+  });
+  // The app menu row is the second entry for this page: quotas are
+  // account-wide, not per-session, so the row takes the default App group
+  // and shows with no session open. The call is guarded as pocket.panel is.
   if (typeof pocket.menu === "function") {
     pocket.menu({
       id: "quotas",
