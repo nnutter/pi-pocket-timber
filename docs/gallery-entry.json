@@ -1,7 +1,7 @@
 {
   "name": "timber",
   "title": "Timber",
-  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, and read and merge the pull requests of a worktree's stack, from pages and panels.",
+  "description": "Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, and open a worktree's pull request, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.",
   "tags": ["git", "worktree", "pull-request", "review", "todo"],
   "author": {
     "name": "Nathan Nutter",
@@ -10,19 +10,19 @@
   "version": "1.4.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "3e84153719deccc6966434c97fd6b6380995519d",
+    "commit": "a1680f48c1cc0e5520447db4f7d7ba8ec6431c4b",
     "path": "extensions"
   },
   "files": [
     {
       "name": "timber.ts",
-      "sha256": "3cd7a6fc20d286a5895b84639b074890f54ba8c36908816ceb1d1fdc50017662",
-      "size": 107451
+      "sha256": "8c305217504160d6a0dd5e480aa75c1e4bbb199e100285ca957a4f9bba55afba",
+      "size": 108807
     },
     {
       "name": "timber/index.js",
-      "sha256": "caf23ef7c91718166e985db134833036d006407031a39d991b2eda50826f7190",
-      "size": 96735
+      "sha256": "88cd5f6899fb5e3102845d23f13003691770ca907c8f253447db30085fa4dbaa",
+      "size": 95766
     }
   ],
   "pocketApi": 2,
@@ -53,9 +53,12 @@
       "POST fetch",
       "POST create",
       "POST repositories",
+      "POST repo-rename",
+      "POST repo-remove",
       "POST pr",
       "POST push",
       "POST merge",
+      "POST start-session",
       "POST remove",
       "POST todo-add",
       "POST todo-toggle",
