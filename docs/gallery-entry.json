@@ -10,7 +10,7 @@
   "version": "1.5.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "01d7d7bfd1a97ba6f17ce8ea43702571e28b7381",
+    "commit": "a155a4d63183e321c66c46ff25109ffc7857c74a",
     "path": "extensions"
   },
   "files": [
@@ -21,8 +21,8 @@
     },
     {
       "name": "timber/index.js",
-      "sha256": "e06c92d4503efb0fc38823a2990652dd313276f66a8d8c5da2aba8e7f5708709",
-      "size": 107514
+      "sha256": "9b6e3f8eb692a244a5919469d581dd7b9ae2555fe3dd04cc4d6524df48da1499",
+      "size": 107617
     }
   ],
   "pocketApi": 2,
