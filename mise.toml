@@ -1,14 +1,16 @@
 [tools]
 go = "latest"
-hk = "2.8.0"
+hk = "2.15.0"
 node = "latest"
 pkl = "latest"
 prettier = "latest"
 tombi = "latest"
 yamlfmt = "latest"
-gitleaks = "latest"
 "github:nnutter/timber" = { version = "latest", minimum_release_age = "0" }
 "github:nnutter/mdlint" = { version = "latest", minimum_release_age = "0" }
+betterleaks = "latest"
+jactionlint = "latest"
+shellcheck = "latest"
 
 [tasks.all]
 description = "Run fix and check"
@@ -42,10 +44,10 @@ run = "hk run pre-commit"
 description = "Fix all files, or safely fix only the supplied files"
 usage = 'arg "[staged_files]" var=#true'
 # Prettier is file-scoped, so a scoped fix is safe: it only touches the
-# supplied files. The explicit all-files hook runs the same step over all.
+# supplied files. The fix hook runs the same step over all files.
 run = '''
 if [ -z "${usage_staged_files:-}" ]; then
-  hk run fix-all --all
+  hk fix --all
 else
   hk fix ${usage_staged_files}
 fi
@@ -63,7 +65,4 @@ run = [{ task = "all" }]
 [tasks.on-stop]
 description = "Pi mise-hooks: fix edited files, then check"
 usage = 'arg "[staged_files]" var=#true'
-run = [
-  "mise run fix ${usage_staged_files}",
-  "mise run check",
-]
+run = ["mise run fix ${usage_staged_files}", "mise run check"]
