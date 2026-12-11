@@ -407,7 +407,7 @@ async function createWorktree(
   }
 
   const target = branch ? `${branch}@${repo}` : `@${repo}`;
-  const argv = ["create", target, "--no-herdr"];
+  const argv = ["create", target];
   if (up) argv.push("--upstream", up);
   const result = await runTimber(argv);
   // The prompt section's cached folders are older than this worktree, whatever
