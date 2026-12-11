@@ -2802,16 +2802,14 @@ export default function setup(pocket) {
     title: "Quotas",
     component: QuotasPage,
   });
-  // The session menu row is the one entry for this page: the page is for the
-  // session it is opened from, so it shows only where a session is open. The
-  // group field is experimental since 0.21.0, and this plugin needs 0.28.0
-  // or newer, so the call is guarded as pocket.panel is.
+  // The app menu row is the one entry for this page: quotas are account-wide,
+  // not per-session, so the row takes the default App group and shows with no
+  // session open. The call is guarded as pocket.panel is.
   if (typeof pocket.menu === "function") {
     pocket.menu({
       id: "quotas",
       label: "Quotas",
       hint: "AI subscription usage",
-      group: "session",
       page: "quotas",
     });
   }
