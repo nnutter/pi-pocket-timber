@@ -2411,10 +2411,10 @@ export default function setup(pocket) {
               style=${{ borderTop: "1px solid var(--line)", paddingLeft: `${todo.depth * 14}px` }}
             >
               <div
-                style=${{ display: "flex", alignItems: "flex-start", gap: "4px" }}
+                style=${{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 0" }}
               >
                 <label
-                  style=${{ display: "flex", alignItems: "flex-start", gap: "8px", padding: "7px 0", minWidth: "0", flex: "1" }}
+                  style=${{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: "0", flex: "1" }}
                 >
                   <input
                     type="checkbox"
@@ -2456,19 +2456,19 @@ export default function setup(pocket) {
                   style=${{
                     ...iconButton(BUTTON_SIZE),
                     // The armed button shows a word instead of a glyph, so it
-                    // grows to fit the word.
-                    width: armedRow ? "auto" : undefined,
-                    padding: armedRow ? "0 8px" : "0",
-                    marginTop: "3px",
+                    // grows to fit the word. The unarmed one keeps the square
+                    // of the box, whose width a `width` of `undefined` would
+                    // take away.
+                    ...(armedRow ? { width: "auto", padding: "0 8px" } : {}),
                     fontSize: "12px",
                     fontWeight: armedRow ? "700" : "400",
-                    color: armedRow ? "var(--err)" : "var(--muted)",
+                    color: armedRow ? "var(--err)" : REMOVE_COLOR,
                   }}
                 >
                   ${
                     armedRow
                       ? "Remove?"
-                      : html`<${Icon} path=${TRASH_PATH} size=${14} />`
+                      : html`<${Icon} path=${TRASH_PATH} size=${16} />`
                   }
                 </button>
               </div>
