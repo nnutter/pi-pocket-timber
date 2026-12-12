@@ -53,7 +53,8 @@ Write the sidecar again after the files change: it records their hashes.
   The worktree the session works in stays first, marked with an accent stripe, whatever the search and the sort say.
   A row's status is one line: the session button, then the TODO and review counts beside it, then the commit count next to the one action button; a count of zero is left out.
   The button's color says what it will do: periwinkle removes, green merges or acts on a clean worktree, amber is a dirty worktree or checks still running, red is a failed check run or a branch that must be synced first
-- **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree and a toggle for the list that its repository shares with every worktree of that repository.
+- **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree beside the tabs and a toggle for the list that its repository shares with every worktree of that repository.
+  The picker shares the tabs' row on a wide screen and takes its own line on a phone.
   The Repository entry picks any registered repository, with or without a worktree.
   A task is added in one field, ticked to done, or removed with two taps; the pencil beside a removal edits its text in place, with the caret after the last letter, and Enter or a tap elsewhere keeps it.
   Nested tasks stay indented, and done tasks are struck through.

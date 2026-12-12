@@ -2058,7 +2058,6 @@ export default function setup(pocket) {
     current,
     currentKey,
     currentRepo,
-    picker,
   }) {
     const [list, setList] = useState(null);
     const [error, setError] = useState(null);
@@ -2238,8 +2237,7 @@ export default function setup(pocket) {
     const done = list ? list.summary.complete : 0;
     const total = list ? list.summary.complete + list.summary.incomplete : 0;
 
-    return html` ${picker}
-      <form
+    return html`<form
         onSubmit=${addTodo}
         style=${{ display: "flex", gap: "6px", flex: "none" }}
       >
@@ -2585,7 +2583,7 @@ export default function setup(pocket) {
           value=${currentRepo}
           disabled=${busy}
           onChange=${(e) => setRepoChoice(e.target.value)}
-          style=${{ flex: "none" }}
+          style=${{ flex: "1", minWidth: "10rem", width: "auto" }}
         >
           ${repositories.map(
             (one) =>
@@ -2607,7 +2605,7 @@ export default function setup(pocket) {
             );
             setRepoChoice(next ? next.repo : null);
           }}
-          style=${{ flex: "none" }}
+          style=${{ flex: "1", minWidth: "10rem", width: "auto" }}
         >
           ${worktrees.map(
             (w, at) =>
@@ -2656,7 +2654,6 @@ export default function setup(pocket) {
         current=${current}
         currentKey=${currentKey}
         currentRepo=${currentRepo}
-        picker=${picker()}
       />`;
     };
 
@@ -2673,14 +2670,14 @@ export default function setup(pocket) {
       }}
     >
       <div
-        class="segmented"
-        role="group"
-        aria-label="Which TODO view"
-        style=${{ flex: "none" }}
+        style=${{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", flex: "none" }}
       >
-        ${scopeButton("overview", "Overview")}
-        ${scopeButton("worktree", "Worktree")}
-        ${scopeButton("repo", "Repository")}
+        <div class="segmented" role="group" aria-label="Which TODO view">
+          ${scopeButton("overview", "Overview")}
+          ${scopeButton("worktree", "Worktree")}
+          ${scopeButton("repo", "Repository")}
+        </div>
+        ${picker()}
       </div>
       ${view()}
     </section>`;
