@@ -2456,7 +2456,7 @@ export default function setup(pocket) {
               style=${{ borderTop: "1px solid var(--line)", paddingLeft: `${todo.depth * 14}px` }}
             >
               <div
-                style=${{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 0" }}
+                style=${{ display: "flex", alignItems: "center", gap: "6px", padding: "3px 0" }}
               >
                 ${
                   editingRow
@@ -2476,7 +2476,7 @@ export default function setup(pocket) {
                           }
                         }}
                         onBlur=${() => saveEdit(todo)}
-                        style=${{ flex: "1", minWidth: "0" }}
+                        style=${{ flex: "1", minWidth: "0", padding: "4px 8px" }}
                       />`
                     : html`<label
                         style=${{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: "0", flex: "1" }}
@@ -2613,6 +2613,9 @@ export default function setup(pocket) {
     const [worktreeChoice, setWorktreeChoice] = useState(null);
     const [repoChoice, setRepoChoice] = useState(null);
 
+    // One tab of the view picker. The app's segmented row sets its own size, so
+    // the tab takes the page's size instead: a tab reads as a word of the page,
+    // not as a label beside it.
     const scopeButton = (id, label) =>
       html`<button
         type="button"
@@ -2620,6 +2623,7 @@ export default function setup(pocket) {
         aria-pressed=${scope === id}
         disabled=${busy}
         onClick=${() => setScope(id)}
+        style=${{ fontSize: "inherit" }}
       >
         ${label}
       </button>`;
@@ -2638,7 +2642,9 @@ export default function setup(pocket) {
         gap: "10px",
         height: "100%",
         padding: "12px 12px 0",
-        fontSize: "13px",
+        // The size of the add field, so the items read at the size of the field
+        // that adds them, and the tabs read as words of the same page.
+        fontSize: "16px",
       }}
     >
       <div
