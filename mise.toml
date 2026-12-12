@@ -1,6 +1,6 @@
 [tools]
 go = "latest"
-hk = "2.15.0"
+hk = "2.16.0"
 node = "latest"
 pkl = "latest"
 prettier = "latest"
@@ -11,6 +11,10 @@ yamlfmt = "latest"
 betterleaks = "latest"
 jactionlint = "latest"
 shellcheck = "latest"
+
+[tasks.upgrade]
+description = "Upgrade and commit mise tools and shared hk config"
+run = "scripts/upgrade-tools"
 
 [tasks.all]
 description = "Run fix and check"
