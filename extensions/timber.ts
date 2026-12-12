@@ -1853,6 +1853,24 @@ function removeTodoLine(path: string, id: number, title: string): void {
   });
 }
 
+// Replace one item's text. The indentation, the bullet, the marker, and a
+// carriage return at the end of the line stay as they are: the text is the
+// only part of the line that a person changed.
+function editTodoLine(
+  path: string,
+  id: number,
+  title: string,
+  text: string,
+): void {
+  editTodoFile(path, (lines) => {
+    const at = todoLineAt(lines, id, title);
+    lines[at] = (lines[at] ?? "").replace(
+      /^(\s*-\s+\[[ xX]\]\s*).*?(\r?)$/,
+      (_whole, lead: string, cr: string) => `${lead}${text}${cr}`,
+    );
+  });
+}
+
 // One change to a list, then the list as timber reads it afterwards, so the
 // panel shows what the file now holds.
 async function editTodoList(
@@ -3037,6 +3055,22 @@ export default function createTimber(host: unknown, web: Web) {
           target.title,
           body["complete"] === true,
         );
+      });
+    } catch (error) {
+      return todoRouteError(error);
+    }
+  });
+
+  // POST todo-edit: replace one item's text, keeping its line and its marker.
+  web.route("POST", "todo-edit", async ({ body }): Promise<TodoList> => {
+    try {
+      const repo = textField(body, "repo");
+      const name = textField(body, "name");
+      const scope = todoScopeOf(body["scope"]);
+      const target = todoTarget(body);
+      const text = checkTodoTitle(body["text"]);
+      return await editTodoList(repo, name, scope, (path) => {
+        editTodoLine(path, target.id, target.title, text);
       });
     } catch (error) {
       return todoRouteError(error);

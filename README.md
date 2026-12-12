@@ -55,7 +55,8 @@ Write the sidecar again after the files change: it records their hashes.
   The button's color says what it will do: periwinkle removes, green merges or acts on a clean worktree, amber is a dirty worktree or checks still running, red is a failed check run or a branch that must be synced first
 - **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree and a toggle for the list that its repository shares with every worktree of that repository.
   The Repository entry picks any registered repository, with or without a worktree.
-  A task is added in one field, ticked to done, or removed with two taps; nested tasks stay indented, and done tasks are struck through.
+  A task is added in one field, ticked to done, or removed with two taps; the pencil beside a removal edits its text in place, with the caret after the last letter, and Enter or a tap elsewhere keeps it.
+  Nested tasks stay indented, and done tasks are struck through.
   The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the `TODO.md` that its repository keeps for every worktree of it: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --worktree --path` resolve them.
   The toggle opens on **Overview**: every registered repository with the counts of the `TODO.md` its worktrees share, the repositories with open tasks first, as `timber repo list --json` summarizes them.
   An alias opens that repository's list in the Repository view, so a repository with no worktree opens too.
@@ -111,7 +112,7 @@ Write the sidecar again after the files change: it records their hashes.
 - `timber pr create` names the base repository and branch from the branch's upstream, and refuses a branch GitHub does not have, with the push command to run.
   It never pushes, and it never changes the branch's upstream, so the extension removes neither; creating a PR no longer edits git config.
   `timber_pr_create` is the one exception to the missing push: it pushes the worktree's branch to `origin/<branch>` first when origin lacks it or is behind, the way `push.default = current` does, with an explicit refspec that never touches the upstream config and never forces.
-- A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, or drops one line.
+- A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, rewrites one item's text, or drops one line.
   An item is named by its line number and its text, so a file that changed under the panel is refused until the panel reads it again.
 - Removing a done task is possible here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is.
 - The module shells out to `timber`, `gh`, and `git` as described above, and reads nothing else off the machine.

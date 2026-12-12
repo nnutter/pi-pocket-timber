@@ -23,6 +23,10 @@ export default function setup(pocket) {
   const TRASH_PATH =
     "M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2M6.5 7l.9 12.1a2 2 0 002 1.9h5.2a2 2 0 002-1.9L17.5 7M10 11v6M14 11v6";
 
+  /** The pencil path of the button that makes a TODO's text editable. */
+  const PENCIL_PATH =
+    "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4";
+
   /** The paths of the merge glyph: a merge button, and an open PR's button. */
   const MERGE_ICON_PATHS = [
     "M15 13.25a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm-12.5 6a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm0-14.5a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0ZM5.75 6.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 6.5Zm0 14.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 21Zm12.5-6a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 18.25 15Z",
@@ -2069,9 +2073,12 @@ export default function setup(pocket) {
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
     // The text of the item being added, and the id and text of the item whose
-    // removal is armed: its next tap removes it, as in the worktree rows.
+    // removal is armed: its next tap removes it, as in the worktree rows. The
+    // one being edited holds the text of its field.
     const [draft, setDraft] = useState("");
     const [armed, setArmed] = useState(null);
+    const [editing, setEditing] = useState(null);
+    const [editText, setEditText] = useState("");
     // Reading again after a write: the file is the truth, so every change
     // re-reads it, and the poll restarts with the new list.
     const [reloadTick, setReloadTick] = useState(0);
@@ -2079,6 +2086,10 @@ export default function setup(pocket) {
     const lastSessionPath = useRef(null);
     const draftInput = useRef(null);
     const armedTimer = useRef(null);
+    const editInput = useRef(null);
+    // Set by the first save of an edit, so the field's blur after Enter, or a
+    // second tap, does not write the same text twice.
+    const editSaved = useRef(false);
 
     useEffect(() => {
       let alive = true;
@@ -2223,6 +2234,15 @@ export default function setup(pocket) {
       [],
     );
 
+    // The field of the item being edited takes the focus with the caret after
+    // its last character, so a tap on the pencil types at the end of the task.
+    useEffect(() => {
+      if (editing === null || editInput.current === null) return;
+      const field = editInput.current;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }, [editing]);
+
     // One write at a time. The answer is the list as timber reads the file
     // afterwards, and a re-read follows it, so the panel shows the file and not
     // what the write hoped it did.
@@ -2274,6 +2294,30 @@ export default function setup(pocket) {
         title: todo.title,
         complete: !todo.complete,
       });
+    };
+
+    // The item whose text is being edited: its line, or nothing.
+    const startEdit = (todo) => {
+      if (busy) return;
+      editSaved.current = false;
+      setEditing(`${todo.id}\0${todo.title}`);
+      setEditText(todo.title);
+    };
+
+    // Enter, the save button, or a tap elsewhere keeps the text; an empty one,
+    // or the text it started with, writes nothing.
+    const saveEdit = (todo) => {
+      if (editSaved.current) return;
+      editSaved.current = true;
+      setEditing(null);
+      const text = editText.trim();
+      if (text === "" || text === todo.title) return;
+      void write("todo-edit", { id: todo.id, title: todo.title, text });
+    };
+
+    const cancelEdit = () => {
+      editSaved.current = true;
+      setEditing(null);
     };
 
     // A removal takes two taps: the first arms it, and the second within 5 s
@@ -2406,6 +2450,7 @@ export default function setup(pocket) {
           ${todos.map((todo) => {
             const removeKey = `${todo.id}\0${todo.title}`;
             const armedRow = armed === removeKey;
+            const editingRow = editing === removeKey;
             return html`<li
               key=${`${todo.id}`}
               style=${{ borderTop: "1px solid var(--line)", paddingLeft: `${todo.depth * 14}px` }}
@@ -2413,35 +2458,82 @@ export default function setup(pocket) {
               <div
                 style=${{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 0" }}
               >
-                <label
-                  style=${{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: "0", flex: "1" }}
-                >
-                  <input
-                    type="checkbox"
-                    checked=${todo.complete}
-                    disabled=${busy}
-                    aria-label=${`${todo.complete ? "Done" : "Open"}: ${todo.title}`}
-                    onChange=${() => toggleTodo(todo)}
-                    style=${{ flex: "none", width: "15px", height: "15px", margin: "2px 0 0", padding: "0", accentColor: "var(--accent)" }}
-                  />
-                  <span
-                    style=${{
-                      minWidth: "0",
-                      overflowWrap: "anywhere",
-                      ...(todo.complete
-                        ? {
-                            color: "var(--muted)",
-                            textDecoration: "line-through",
+                ${
+                  editingRow
+                    ? html`<input
+                        ref=${editInput}
+                        value=${editText}
+                        disabled=${busy}
+                        aria-label=${`Edit ${todo.title}`}
+                        onInput=${(event) => setEditText(event.target.value)}
+                        onKeyDown=${(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            saveEdit(todo);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelEdit();
                           }
-                        : {}),
-                    }}
-                    >${todo.title}</span
-                  >
-                </label>
+                        }}
+                        onBlur=${() => saveEdit(todo)}
+                        style=${{ flex: "1", minWidth: "0" }}
+                      />`
+                    : html`<label
+                        style=${{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: "0", flex: "1" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked=${todo.complete}
+                          disabled=${busy}
+                          aria-label=${`${todo.complete ? "Done" : "Open"}: ${todo.title}`}
+                          onChange=${() => toggleTodo(todo)}
+                          style=${{ flex: "none", width: "15px", height: "15px", margin: "2px 0 0", padding: "0", accentColor: "var(--accent)" }}
+                        />
+                        <span
+                          style=${{
+                            minWidth: "0",
+                            overflowWrap: "anywhere",
+                            ...(todo.complete
+                              ? {
+                                  color: "var(--muted)",
+                                  textDecoration: "line-through",
+                                }
+                              : {}),
+                          }}
+                          >${todo.title}</span
+                        >
+                      </label>`
+                }
                 <button
                   class="button small"
                   type="button"
                   disabled=${busy}
+                  title=${
+                    editingRow
+                      ? `Save the text of ${todo.title}`
+                      : `Edit the text of ${todo.title}`
+                  }
+                  aria-label=${
+                    editingRow
+                      ? `Save the text of ${todo.title}`
+                      : `Edit the text of ${todo.title}`
+                  }
+                  onClick=${() => (editingRow ? saveEdit(todo) : startEdit(todo))}
+                  style=${{
+                    ...iconButton(BUTTON_SIZE),
+                    color: editingRow ? "var(--ok)" : "var(--text)",
+                  }}
+                >
+                  ${
+                    editingRow
+                      ? html`<${Icon} name="check" size=${16} />`
+                      : html`<${Icon} path=${PENCIL_PATH} size=${16} />`
+                  }
+                </button>
+                <button
+                  class="button small"
+                  type="button"
+                  disabled=${busy || editingRow}
                   title=${
                     armedRow
                       ? `Click again within 5s to remove ${todo.title}`
