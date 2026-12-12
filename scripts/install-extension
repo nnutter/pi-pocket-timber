@@ -55,15 +55,15 @@ main() {
 
   while (($# > 0)); do
     case $1 in
-      --dry-run) dry_run=true ;;
-      -h | --help)
-        printf '%s\n' "$USAGE"
-        return 0
-        ;;
-      *)
-        usage_error "unknown option: $1"
-        return 2
-        ;;
+    --dry-run) dry_run=true ;;
+    -h | --help)
+      printf '%s\n' "$USAGE"
+      return 0
+      ;;
+    *)
+      usage_error "unknown option: $1"
+      return 2
+      ;;
     esac
     shift
   done
