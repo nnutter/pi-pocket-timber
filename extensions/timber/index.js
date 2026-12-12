@@ -2041,11 +2041,13 @@ export default function setup(pocket) {
   }
 
   /**
-   * The TODO list of one worktree, or of the list that its repository shares
-   * with every worktree of that repository. The file is Markdown checkboxes;
-   * timber resolves it, and the server edits one line at a time.
+   * The tasks of one TODO list: the worktree to read, the field that adds a
+   * task, the items, and the count. `scope` is the worktree's own list or the
+   * list that its repository shares with every worktree of that repository.
+   * The file is Markdown checkboxes; timber resolves it, and the server edits
+   * one line at a time.
    */
-  function TodoPanel() {
+  function TodoList({ scope, busy, setBusy }) {
     const sessionPath = useSessionPath();
     // The listing, for the worktrees to choose from. Its pull request cache is
     // not read here, so a panel that only shows TODOs costs no `gh` call.
@@ -2054,7 +2056,6 @@ export default function setup(pocket) {
     // The worktree that the person chose in the picker, or null to follow the
     // session. It goes back to null when the tab shows another session.
     const [chosen, setChosen] = useState(null);
-    const [scope, setScope] = useState("worktree");
     const [list, setList] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -2062,9 +2063,6 @@ export default function setup(pocket) {
     // removal is armed: its next tap removes it, as in the worktree rows.
     const [draft, setDraft] = useState("");
     const [armed, setArmed] = useState(null);
-    // A write locks the list that it writes to, so a tap cannot land on a list
-    // that the answer is about to replace.
-    const [busy, setBusy] = useState(false);
     // Reading again after a write: the file is the truth, so every change
     // re-reads it, and the poll restarts with the new list.
     const [reloadTick, setReloadTick] = useState(0);
@@ -2222,17 +2220,6 @@ export default function setup(pocket) {
       void write("todo-remove", { id: todo.id, title: todo.title });
     };
 
-    const scopeButton = (id, label) =>
-      html`<button
-        type="button"
-        class=${scope === id ? "on" : ""}
-        aria-pressed=${scope === id}
-        disabled=${busy}
-        onClick=${() => setScope(id)}
-      >
-        ${label}
-      </button>`;
-
     if (listing === null && listingError === null) {
       return html`<${Loader} label="Reading TODOs" />`;
     }
@@ -2249,26 +2236,7 @@ export default function setup(pocket) {
     const done = list ? list.summary.complete : 0;
     const total = list ? list.summary.complete + list.summary.incomplete : 0;
 
-    return html`<section
-      style=${{
-        display: "flex",
-        flexDirection: "column",
-        gap: "10px",
-        height: "100%",
-        padding: "12px 12px 0",
-        fontSize: "13px",
-      }}
-    >
-      <div
-        class="segmented"
-        role="group"
-        aria-label="Which TODO list"
-        style=${{ flex: "none" }}
-      >
-        ${scopeButton("worktree", "Worktree")}
-        ${scopeButton("repo", "Repository")}
-      </div>
-      <select
+    return html` <select
         aria-label="Worktree"
         value=${String(currentAt)}
         disabled=${busy}
@@ -2425,7 +2393,52 @@ export default function setup(pocket) {
           style=${{ marginLeft: "auto", flex: "none" }}
           >${scope === "repo" ? "TODO.repo.md" : "TODO.md"}</span
         >
+      </div>`;
+  }
+
+  /**
+   * The TODOs page, whose toggle chooses the list below it: the worktree's own
+   * list, or the one its repository shares with every worktree of that
+   * repository. A write locks the toggle with the list that it writes to, so a
+   * tap cannot land on a list that the answer is about to replace.
+   */
+  function TodoPanel() {
+    const [scope, setScope] = useState("worktree");
+    // A write locks the list that it writes to, so a tap cannot land on a list
+    // that the answer is about to replace.
+    const [busy, setBusy] = useState(false);
+
+    const scopeButton = (id, label) =>
+      html`<button
+        type="button"
+        class=${scope === id ? "on" : ""}
+        aria-pressed=${scope === id}
+        disabled=${busy}
+        onClick=${() => setScope(id)}
+      >
+        ${label}
+      </button>`;
+
+    return html`<section
+      style=${{
+        display: "flex",
+        flexDirection: "column",
+        gap: "10px",
+        height: "100%",
+        padding: "12px 12px 0",
+        fontSize: "13px",
+      }}
+    >
+      <div
+        class="segmented"
+        role="group"
+        aria-label="Which TODO list"
+        style=${{ flex: "none" }}
+      >
+        ${scopeButton("worktree", "Worktree")}
+        ${scopeButton("repo", "Repository")}
       </div>
+      <${TodoList} scope=${scope} busy=${busy} setBusy=${setBusy} />
     </section>`;
   }
 
