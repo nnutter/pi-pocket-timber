@@ -1,6 +1,6 @@
 [tools]
 go = "latest"
-hk = "2.15.0"
+hk = "2.16.0"
 node = "latest"
 pkl = "latest"
 prettier = "latest"
