@@ -12,6 +12,10 @@ betterleaks = "latest"
 jactionlint = "latest"
 shellcheck = "latest"
 
+[tasks.upgrade]
+description = "Upgrade and commit mise tools and shared hk config"
+run = "scripts/upgrade-tools"
+
 [tasks.all]
 description = "Run fix and check"
 run = [{ task = "fix" }, { task = "check" }]
