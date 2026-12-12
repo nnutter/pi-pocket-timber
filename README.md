@@ -49,9 +49,11 @@ Write the sidecar again after the files change: it records their hashes.
   A row's status is one line: the session button, then the TODO and review counts beside it, then the commit count next to the one action button; a count of zero is left out.
   The button's color says what it will do: periwinkle removes, green merges or acts on a clean worktree, amber is a dirty worktree or checks still running, red is a failed check run or a branch that must be synced first
 - **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree and a toggle for the list that its repository shares with every worktree of that repository.
+  The Repository entry picks any registered repository, with or without a worktree.
   A task is added in one field, ticked to done, or removed with two taps; nested tasks stay indented, and done tasks are struck through.
   The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the `TODO.md` that its repository keeps for every worktree of it: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --worktree --path` resolve them.
   The toggle opens on **Overview**: every registered repository with the counts of the `TODO.md` its worktrees share, the repositories with open tasks first, as `timber repo list --json` summarizes them.
+  An alias opens that repository's list in the Repository view, so a repository with no worktree opens too.
   It changes nothing.
 - **Quotas page** (rail + app menu row): the AI subscription usage `timber quotas --json` reports, one section per plan with each limit's percent used, reset time, and elapsed tick, refreshing every 1, 5, or 10 minutes with a manual refresh.
 - **Open**: opens the worktree's session, or starts a plain one in its folder, titled `name@repo`, when the folder has none.
