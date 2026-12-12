@@ -1592,17 +1592,18 @@ type TodoList = {
   todos: TodoItem[];
 };
 
-// The arguments that name one TODO list: the positional worktree selector,
-// and the flag for the worktree list. Current timber reads the repository
-// list by default, so a worktree scope needs `--worktree` and a repository
-// scope needs no flag. `timber todo` resolves both the worktree and the
-// file, so nothing here guesses a path.
+// The arguments that name one TODO list. The repository scope names the
+// repository alone, because its list belongs to the repository and not to any
+// one of its worktrees; the worktree scope names a worktree and asks for its
+// own list. `timber todo` resolves both the worktree and the file, so nothing
+// here guesses a path.
 function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
   checkRepoName(repo);
-  checkBranchName(name, "worktree name");
-  const argv = ["todo", `${name}@${repo}`];
-  if (scope === "worktree") argv.push("--worktree");
-  return argv;
+  if (scope === "worktree") {
+    checkBranchName(name, "worktree name");
+    return ["todo", `${name}@${repo}`, "--worktree"];
+  }
+  return ["todo", `@${repo}`];
 }
 
 // What timber says when it fails: its error panel is several lines of padding
@@ -1668,7 +1669,8 @@ function parseTodoList(scope: TodoScope, stdout: string): TodoList {
   return { scope, summary, todos };
 }
 
-// One worktree's TODO list, or its repository's, as timber reads it.
+// One worktree's TODO list, or its repository's, as timber reads it. The
+// name is empty for the repository scope, whose list needs no worktree.
 async function readTodoList(
   repo: string,
   name: string,
