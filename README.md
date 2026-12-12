@@ -16,7 +16,12 @@ Wraps the `timber` CLI on the server (with `gh` for pull requests, and `gh stack
 
 ## Install
 
-Manual:
+```sh
+mise run ext:install
+```
+
+It copies the module and its browser folder into `~/.pi-pocket/extensions` (or `$PI_POCKET_DATA/extensions`), and `--dry-run` says what it would write.
+By hand, the same copy is:
 
 ```sh
 cp -r extensions/* ~/.pi-pocket/extensions/
@@ -120,5 +125,6 @@ MIT — see [LICENSE](LICENSE).
 mise + hk, following the go-template baseline adapted for TypeScript:
 
 - `mise run check` — prettier, mdlint, betterleaks, tombi, yamlfmt (CI runs the same)
+- `mise run ext:install` — copy the extension into `~/.pi-pocket/extensions`
 - `mise run fix` — apply the formatters
 - `mise run setup` — install git hooks (secret scan on pre-commit, Change-Id on commit-msg)

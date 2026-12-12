@@ -20,6 +20,10 @@ run = "scripts/upgrade-tools"
 description = "Run fix and check"
 run = [{ task = "fix" }, { task = "check" }]
 
+[tasks."ext:install"]
+description = "Copy the extension into ~/.pi-pocket/extensions, where Pi Pocket loads it"
+run = "scripts/install-extension"
+
 [tasks.sidecar]
 description = "Write timber.gallery.json beside the installed drop-in, so Menu > Extensions shows its title"
 run = '''
