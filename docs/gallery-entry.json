@@ -7,22 +7,22 @@
     "name": "Nathan Nutter",
     "github": "nnutter"
   },
-  "version": "1.5.0",
+  "version": "1.7.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "a155a4d63183e321c66c46ff25109ffc7857c74a",
+    "commit": "862268650f8368a36bf1836f4e6a13c3a1c32f47",
     "path": "extensions"
   },
   "files": [
     {
       "name": "timber.ts",
-      "sha256": "db82e5a51a5b7f8365bfde5fde6a48609baf59815f627ddfe18bdc094748ae59",
-      "size": 110791
+      "sha256": "487273b6cd62872b72f284ab5e6ea487eb4788a6d278fe6edde13876961bf548",
+      "size": 112863
     },
     {
       "name": "timber/index.js",
-      "sha256": "9b6e3f8eb692a244a5919469d581dd7b9ae2555fe3dd04cc4d6524df48da1499",
-      "size": 107617
+      "sha256": "fa5eaa0467786daca64190173771bc6b140995c4492a48da4c8694b52dca23a9",
+      "size": 118000
     }
   ],
   "pocketApi": 2,
@@ -49,6 +49,7 @@
       "GET state",
       "GET folder",
       "GET sessions",
+      "GET repo-summaries",
       "GET todo",
       "GET quotas",
       "POST fetch",
