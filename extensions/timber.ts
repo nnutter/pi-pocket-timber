@@ -2665,7 +2665,9 @@ export default function createTimber(host: unknown, web: Web) {
         const name = textField(body, "name");
         const title = textField(body, "title");
         const prBody = textField(body, "body");
-        const result = await openOrCreatePr(repo, name, title, prBody);
+        const result = await openOrCreatePr(repo, name, title, prBody, {
+          autoMerge: body["autoMerge"] === true,
+        });
         await warmRow(repo, name);
         return result;
       } catch (error) {

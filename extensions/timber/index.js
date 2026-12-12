@@ -348,6 +348,9 @@ export default function setup(pocket) {
     const [prWorktree, setPrWorktree] = useState(null);
     const [prTitle, setPrTitle] = useState("");
     const [prBody, setPrBody] = useState("");
+    // Whether the pull request that the form opens turns on GitHub auto-merge:
+    // off unless the person ticks it, so a form left as it is merges nothing.
+    const [prAutoMerge, setPrAutoMerge] = useState(false);
     const [drafting, setDrafting] = useState(false);
     const draftRun = useRef(0);
     // The id of the open popover ("add"), or null. Each popover's anchor
@@ -750,13 +753,13 @@ export default function setup(pocket) {
 
     // The PR is not opened in a tab here: the row links it, so the person
     // decides where to read it.
-    const doPr = async (worktree, title, body) => {
+    const doPr = async (worktree, title, body, autoMerge) => {
       startAction(rowAction("pr", worktree));
       setNotice("");
       try {
         const result = await pocket.api(
           "pr",
-          { repo: worktree.repo, name: worktree.name, title, body },
+          { repo: worktree.repo, name: worktree.name, title, body, autoMerge },
           { method: "POST" },
         );
         // Close this row's form only: another row may have opened one while
@@ -768,7 +771,7 @@ export default function setup(pocket) {
         );
         setNotice(
           result.created
-            ? `Created PR #${result.number}.`
+            ? `Created PR #${result.number}.${autoMerge ? " Auto-merge is on." : ""}`
             : `PR #${result.number} already exists.`,
         );
         setError(null);
@@ -1862,6 +1865,7 @@ export default function setup(pocket) {
                         setDrafting(false);
                         setPrTitle("");
                         setPrBody("");
+                        setPrAutoMerge(false);
                         setError(null);
                         setPrWorktree(w);
                       }}
@@ -1919,7 +1923,7 @@ export default function setup(pocket) {
                       );
                       return;
                     }
-                    void doPr(prWorktree, prTitle, prBody);
+                    void doPr(prWorktree, prTitle, prBody, prAutoMerge);
                   }}
                   style=${BOXED}
                 >
@@ -1950,6 +1954,18 @@ export default function setup(pocket) {
                       rows="5"
                       onInput=${(e) => setPrBody(e.target.value)}
                     ></textarea>
+                  </label>
+                  <label
+                    style=${{ display: "flex", alignItems: "center", gap: "8px" }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked=${prAutoMerge}
+                      disabled=${toolbarBusy || rowBusy(w) || drafting}
+                      onChange=${(e) => setPrAutoMerge(e.target.checked)}
+                      style=${{ flex: "none", width: "16px", height: "16px", margin: "0", padding: "0", accentColor: "var(--accent)" }}
+                    />
+                    <span class="small">Auto-merge when the checks pass</span>
                   </label>
                   <div
                     style=${{ display: "flex", gap: "6px", flexWrap: "wrap" }}

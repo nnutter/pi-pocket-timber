@@ -84,7 +84,7 @@ Write the sidecar again after the files change: it records their hashes.
   Merging runs `gh stack merge`, so the chosen PR and every PR below it land together or not at all
 - **Action button**: one per row, chosen by what the row needs, and drawn only when it can act.
   A worktree whose PR is in a stack has no merge button of its own: its stack lines carry the merges, and the row keeps the worktree actions (push, delete, create)
-  A ready pull request offers its merge; one that cannot merge yet opens the pull request (its title says why not), and both wear the merge glyph; unpushed commits offer a push; a worktree that can be removed offers delete; a row with no PR opens the create form (a subject and body, or an empty form that describes the commits ahead of the branch's upstream, or a `pi`-written draft).
+  A ready pull request offers its merge; one that cannot merge yet opens the pull request (its title says why not), and both wear the merge glyph; unpushed commits offer a push; a worktree that can be removed offers delete; a row with no PR opens the create form (a subject and body, or an empty form that describes the commits ahead of the branch's upstream, or a `pi`-written draft, and a checkbox that turns on GitHub auto-merge).
   A merged worktree with uncommitted changes, or one whose git status is unknown, shows no button and says why in a note.
   Creating one does not open a browser tab: the notice names the PR, and the row links it
 - **Upload**: when a PR is open and the worktree has unpushed commits over `origin/<branch>` with a fast-forward path, push via explicit `git push origin HEAD:<name>` (works under any `push.default`, never touches upstream, never force).
@@ -113,7 +113,7 @@ Write the sidecar again after the files change: it records their hashes.
 - `timber pr create` names the base repository and branch from the branch's upstream, and refuses a branch GitHub does not have, with the push command to run.
   It never pushes, and it never changes the branch's upstream, so the extension removes neither; creating a PR no longer edits git config.
   `timber_pr_create` is the one exception to the missing push: it pushes the worktree's branch to `origin/<branch>` first when origin lacks it or is behind, the way `push.default = current` does, with an explicit refspec that never touches the upstream config and never forces.
-  With `autoMerge`, the tool passes `--auto-merge`, so GitHub merges the pull request by itself once its checks pass; every other call merges nothing.
+  The tool's `autoMerge`, and the create form's checkbox, pass `--auto-merge`, so GitHub merges the pull request by itself once its checks pass; every other call merges nothing.
 - A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, rewrites one item's text, or drops one line.
   An item is named by its line number and its text, so a file that changed under the panel is refused until the panel reads it again.
 - Removing a done task is possible here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is.
