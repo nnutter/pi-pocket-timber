@@ -8,7 +8,7 @@ Wraps the `timber` CLI on the server (with `gh` for pull requests, and `gh stack
 
 ## Requirements
 
-- [`timber`](https://github.com/nnutter/timber) 0.22.0 or newer on the machine Pi Pocket runs on (`timber pr create`, `timber todo` for the repository's TODO list, and `timber todo --worktree` for the worktree's list; without `--worktree`, timber shows the repository's list), and 0.23.0 or newer for `timber bump`, which the `timber_bump` tool runs
+- [`timber`](https://github.com/nnutter/timber) 0.36.1 or newer on the machine Pi Pocket runs on (`timber pr create`, `timber bump`, `timber repo list --json` for the TODOs page's Overview, `timber todo` for the repository's TODO list, and `timber todo --worktree` for the worktree's list; without `--worktree`, timber shows the repository's list)
 - [`gh`](https://cli.github.com/) signed in, to read and merge pull requests (`gh auth login`)
 - [`gh stack`](https://github.com/github/gh-stack) to merge a stack of pull requests (`gh extension install github/gh-stack`); without it, the page still reads stacks and merges a single PR, but a stack's merge buttons fail with gh's message
 - `git` (for the worktree's commits and push state)

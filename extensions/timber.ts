@@ -1,6 +1,6 @@
 /**
  * Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, open a worktree's pull request, and read the AI subscription usage that `timber quotas` reports, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.
- * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, the AI subscription usage of every signed-in plan from `timber quotas --json`, and a linked session that Pi starts in a worktree's folder.
+ * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, the counts of every repository's TODO list that `timber repo list --json` reports, the AI subscription usage of every signed-in plan from `timber quotas --json`, and a linked session that Pi starts in a worktree's folder.
  */
 import { execFile as execFileCb, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -1681,6 +1681,41 @@ async function readTodoList(
   return parseTodoList(scope, result.stdout);
 }
 
+// One registered repository as `timber repo list --json` summarizes it: the two
+// names it goes by, the origin it came from, and the counts of the TODO list
+// that every worktree of the repository shares.
+type RepoSummary = {
+  name: string;
+  alias: string;
+  origin: string;
+  todo: { done: number; total: number };
+};
+
+// Every registered repository, in the order that timber lists them: by origin
+// alias. This is one `timber repo list --json` run, not one read per
+// repository, so a page of about 30 repositories costs one call.
+async function readRepoSummaries(): Promise<RepoSummary[]> {
+  const result = await runTimber(["repo", "list", "--json"]);
+  if (result.code !== 0) {
+    throw new Error(
+      `timber repo list --json failed: ${cliMessage(result, `exit ${result.code}`)}`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch {
+    throw new Error("timber repo list --json printed no JSON");
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("timber repo list --json returned an unexpected shape");
+  }
+  // The fields pass through as read, field by field: a missing or new field in
+  // a summary is for the page to tolerate, not for this read to reject. Only
+  // the array above is checked.
+  return parsed.filter(isRecord) as unknown as RepoSummary[];
+}
+
 // The scope that a request asked for. Anything else is the caller's mistake,
 // not a list that this module can pick.
 function todoScopeOf(value: unknown): TodoScope {
@@ -2935,6 +2970,24 @@ export default function createTimber(host: unknown, web: Web) {
     }
     throw web.error(502, message);
   };
+
+  // Every registered repository, with the counts of its repository TODO list,
+  // for the TODOs page's Overview. One call to `timber repo list --json`, and no
+  // cache: the view reads it when it opens and every 15 s while it stays open.
+  web.route(
+    "GET",
+    "repo-summaries",
+    async (): Promise<{ repositories: RepoSummary[] }> => {
+      try {
+        return { repositories: await readRepoSummaries() };
+      } catch (error) {
+        throw web.error(
+          502,
+          error instanceof Error ? error.message : "timber failed",
+        );
+      }
+    },
+  );
 
   // One worktree's TODO list, or its repository's: the items, their nesting,
   // and the count of the two states.
