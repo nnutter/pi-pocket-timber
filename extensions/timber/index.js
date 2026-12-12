@@ -2055,20 +2055,11 @@ export default function setup(pocket) {
     scope,
     busy,
     setBusy,
-    worktreeChoice,
-    setWorktreeChoice,
-    repoChoice,
-    setRepoChoice,
+    current,
+    currentKey,
+    currentRepo,
+    picker,
   }) {
-    const sessionPath = useSessionPath();
-    // The worktrees, for the picker and for the session's own worktree, and the
-    // registered repositories, for the repository scope's picker. Neither read
-    // touches a pull request, so a panel that only shows TODOs costs no `gh`
-    // call.
-    const [listing, setListing] = useState(null);
-    const [listingError, setListingError] = useState(null);
-    const [repos, setRepos] = useState(null);
-    const [reposError, setReposError] = useState(null);
     const [list, setList] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -2083,105 +2074,12 @@ export default function setup(pocket) {
     // re-reads it, and the poll restarts with the new list.
     const [reloadTick, setReloadTick] = useState(0);
     const readRun = useRef(0);
-    const lastSessionPath = useRef(null);
     const draftInput = useRef(null);
     const armedTimer = useRef(null);
     const editInput = useRef(null);
     // Set by the first save of an edit, so the field's blur after Enter, or a
     // second tap, does not write the same text twice.
     const editSaved = useRef(false);
-
-    useEffect(() => {
-      let alive = true;
-      const load = async () => {
-        try {
-          const state = await pocket.api("state");
-          if (!alive) return;
-          setListing(state);
-          setListingError(null);
-        } catch (failure) {
-          if (!alive) return;
-          setListingError(
-            failure && failure.message ? failure.message : "Timber failed",
-          );
-        }
-      };
-      void load();
-      const timer = setInterval(() => {
-        void load();
-      }, 15000);
-      return () => {
-        alive = false;
-        clearInterval(timer);
-      };
-    }, []);
-
-    // The registered repositories, read while the repository scope is on: the
-    // worktree listing above has no repository without a worktree.
-    useEffect(() => {
-      if (scope !== "repo") return undefined;
-      let alive = true;
-      const load = async () => {
-        try {
-          const answer = await pocket.api("repo-summaries");
-          if (!alive) return;
-          setRepos(
-            Array.isArray(answer && answer.repositories)
-              ? answer.repositories
-              : [],
-          );
-          setReposError(null);
-        } catch (failure) {
-          if (!alive) return;
-          setReposError(
-            failure && failure.message ? failure.message : "Timber failed",
-          );
-        }
-      };
-      void load();
-      const timer = setInterval(() => {
-        void load();
-      }, 15000);
-      return () => {
-        alive = false;
-        clearInterval(timer);
-      };
-    }, [scope]);
-
-    useEffect(() => {
-      if (
-        lastSessionPath.current !== null &&
-        lastSessionPath.current !== sessionPath
-      ) {
-        setWorktreeChoice(null);
-        setRepoChoice(null);
-      }
-      lastSessionPath.current = sessionPath;
-    }, [sessionPath]);
-
-    const worktrees = (listing && listing.worktrees) || [];
-    // The chosen worktree, or the session's, or the first one. The picker holds
-    // the worktree's place in this list, so the row's ids stay out of the DOM.
-    const picked = worktreeChoice
-      ? worktrees.find(
-          (w) =>
-            w.repo === worktreeChoice.repo && w.name === worktreeChoice.name,
-        )
-      : null;
-    const current =
-      picked || findSessionWorktree(worktrees, sessionPath) || worktrees[0];
-    const currentKey = current ? `${current.repo}/${current.name}` : null;
-    const currentAt = current ? worktrees.indexOf(current) : -1;
-
-    // The repository whose list the repository scope shows: the one that the
-    // overview opened or the picker chose, else the current worktree's, else
-    // the first registered one.
-    const repositories = repos || [];
-    const currentRepo =
-      repoChoice ||
-      (current && current.repo) ||
-      (repositories[0] && repositories[0].name) ||
-      "";
 
     // The list's address: a worktree needs its name, a repository needs none,
     // since its list belongs to the repository itself.
@@ -2336,73 +2234,11 @@ export default function setup(pocket) {
       void write("todo-remove", { id: todo.id, title: todo.title });
     };
 
-    // The picker's own read comes first: without it, nothing below names a
-    // list.
-    if (scope === "repo") {
-      if (repos === null && reposError === null) {
-        return html`<${Loader} label="Reading repositories" />`;
-      }
-      if (repos === null) {
-        return html`<div class="error-box">${reposError}</div>`;
-      }
-      if (repositories.length === 0) {
-        return html`<p class="muted">No repositories are registered.</p>`;
-      }
-    } else {
-      if (listing === null && listingError === null) {
-        return html`<${Loader} label="Reading TODOs" />`;
-      }
-      if (listing === null) {
-        return html`<div class="error-box">${listingError}</div>`;
-      }
-      if (!current) {
-        return html`<p style=${{ padding: "12px" }}>
-          No worktrees yet, so there is no TODO list to show.
-        </p>`;
-      }
-    }
-
     const todos = (list && list.todos) || [];
     const done = list ? list.summary.complete : 0;
     const total = list ? list.summary.complete + list.summary.incomplete : 0;
 
-    return html` ${
-        scope === "repo"
-          ? html`<select
-              aria-label="Repository"
-              value=${currentRepo}
-              disabled=${busy}
-              onChange=${(e) => setRepoChoice(e.target.value)}
-              style=${{ flex: "none" }}
-            >
-              ${repositories.map(
-                (one) =>
-                  html`<option key=${one.name} value=${one.name}>
-                    ${one.alias || one.name}
-                  </option>`,
-              )}
-            </select>`
-          : html`<select
-              aria-label="Worktree"
-              value=${String(currentAt)}
-              disabled=${busy}
-              onChange=${(e) => {
-                const next = worktrees[Number(e.target.value)];
-                setWorktreeChoice(
-                  next ? { repo: next.repo, name: next.name } : null,
-                );
-                setRepoChoice(next ? next.repo : null);
-              }}
-              style=${{ flex: "none" }}
-            >
-              ${worktrees.map(
-                (w, at) =>
-                  html`<option key=${w.path} value=${String(at)}>
-                    ${w.name}@${w.repo}
-                  </option>`,
-              )}
-            </select>`
-      }
+    return html` ${picker}
       <form
         onSubmit=${addTodo}
         style=${{ display: "flex", gap: "6px", flex: "none" }}
@@ -2595,11 +2431,11 @@ export default function setup(pocket) {
   }
 
   /**
-   * The TODOs page: one toggle, and the view that it chooses below. The
-   * worktree's own list and the list that its repository shares come from one
-   * worktree; the overview reads every registered repository at once. A write
-   * locks the toggle with the list that it writes to, so a tap cannot land on a
-   * list that the answer is about to replace.
+   * The TODOs page: one toggle and the picker beside it, then the view that
+   * they choose. The worktree's own list and the list that its repository
+   * shares come from one worktree; the overview reads every registered
+   * repository at once. A write locks the toggle with the list that it writes
+   * to, so a tap cannot land on a list that the answer is about to replace.
    */
   function TodoPanel() {
     // The page opens on the overview, which reads every repository at once.
@@ -2612,6 +2448,109 @@ export default function setup(pocket) {
     // opens that repository's list and a switch back keeps the choice.
     const [worktreeChoice, setWorktreeChoice] = useState(null);
     const [repoChoice, setRepoChoice] = useState(null);
+
+    // The worktrees, for the picker beside the tabs and for the session's own
+    // worktree, and the registered repositories, for the repository scope's
+    // picker. Neither read touches a pull request, so a panel that only shows
+    // TODOs costs no `gh` call.
+    const sessionPath = useSessionPath();
+    const [listing, setListing] = useState(null);
+    const [listingError, setListingError] = useState(null);
+    const [repos, setRepos] = useState(null);
+    const [reposError, setReposError] = useState(null);
+    const lastSessionPath = useRef(null);
+
+    useEffect(() => {
+      let alive = true;
+      const load = async () => {
+        try {
+          const state = await pocket.api("state");
+          if (!alive) return;
+          setListing(state);
+          setListingError(null);
+        } catch (failure) {
+          if (!alive) return;
+          setListingError(
+            failure && failure.message ? failure.message : "Timber failed",
+          );
+        }
+      };
+      void load();
+      const timer = setInterval(() => {
+        void load();
+      }, 15000);
+      return () => {
+        alive = false;
+        clearInterval(timer);
+      };
+    }, []);
+
+    // The registered repositories, read while the repository scope is on: the
+    // worktree listing above has no repository without a worktree.
+    useEffect(() => {
+      if (scope !== "repo") return undefined;
+      let alive = true;
+      const load = async () => {
+        try {
+          const answer = await pocket.api("repo-summaries");
+          if (!alive) return;
+          setRepos(
+            Array.isArray(answer && answer.repositories)
+              ? answer.repositories
+              : [],
+          );
+          setReposError(null);
+        } catch (failure) {
+          if (!alive) return;
+          setReposError(
+            failure && failure.message ? failure.message : "Timber failed",
+          );
+        }
+      };
+      void load();
+      const timer = setInterval(() => {
+        void load();
+      }, 15000);
+      return () => {
+        alive = false;
+        clearInterval(timer);
+      };
+    }, [scope]);
+
+    useEffect(() => {
+      if (
+        lastSessionPath.current !== null &&
+        lastSessionPath.current !== sessionPath
+      ) {
+        setWorktreeChoice(null);
+        setRepoChoice(null);
+      }
+      lastSessionPath.current = sessionPath;
+    }, [sessionPath]);
+
+    const worktrees = (listing && listing.worktrees) || [];
+    // The chosen worktree, or the session's, or the first one. The picker holds
+    // the worktree's place in this list, so the row's ids stay out of the DOM.
+    const picked = worktreeChoice
+      ? worktrees.find(
+          (w) =>
+            w.repo === worktreeChoice.repo && w.name === worktreeChoice.name,
+        )
+      : null;
+    const current =
+      picked || findSessionWorktree(worktrees, sessionPath) || worktrees[0];
+    const currentKey = current ? `${current.repo}/${current.name}` : null;
+    const currentAt = current ? worktrees.indexOf(current) : -1;
+
+    // The repository whose list the repository scope shows: the one that the
+    // overview opened or the picker chose, else the current worktree's, else
+    // the first registered one.
+    const repositories = repos || [];
+    const currentRepo =
+      repoChoice ||
+      (current && current.repo) ||
+      (repositories[0] && repositories[0].name) ||
+      "";
 
     // One tab of the view picker. The app's segmented row sets its own size, so
     // the tab takes the page's size instead: a tab reads as a word of the page,
@@ -2633,6 +2572,92 @@ export default function setup(pocket) {
     const openRepository = (repo) => {
       setRepoChoice(repo);
       setScope("repo");
+    };
+
+    // The list that the tabs read, named by the picker beside them: the
+    // worktree's, or the repository's and no worktree at all. The overview has
+    // none, and neither has a page whose list is still to come.
+    const picker = () => {
+      if (scope === "repo") {
+        if (repositories.length === 0) return null;
+        return html`<select
+          aria-label="Repository"
+          value=${currentRepo}
+          disabled=${busy}
+          onChange=${(e) => setRepoChoice(e.target.value)}
+          style=${{ flex: "none" }}
+        >
+          ${repositories.map(
+            (one) =>
+              html`<option key=${one.name} value=${one.name}>
+                ${one.alias || one.name}
+              </option>`,
+          )}
+        </select>`;
+      }
+      if (scope === "worktree" && worktrees.length > 0) {
+        return html`<select
+          aria-label="Worktree"
+          value=${String(currentAt)}
+          disabled=${busy}
+          onChange=${(e) => {
+            const next = worktrees[Number(e.target.value)];
+            setWorktreeChoice(
+              next ? { repo: next.repo, name: next.name } : null,
+            );
+            setRepoChoice(next ? next.repo : null);
+          }}
+          style=${{ flex: "none" }}
+        >
+          ${worktrees.map(
+            (w, at) =>
+              html`<option key=${w.path} value=${String(at)}>
+                ${w.name}@${w.repo}
+              </option>`,
+          )}
+        </select>`;
+      }
+      return null;
+    };
+
+    // The view that the tabs chose, once the list that it reads is known: the
+    // overview, the repository's list, or the worktree's list.
+    const view = () => {
+      if (scope === "overview") {
+        return html`<${RepositoryOverview} onOpen=${openRepository} />`;
+      }
+      if (scope === "repo") {
+        if (repos === null && reposError === null) {
+          return html`<${Loader} label="Reading repositories" />`;
+        }
+        if (repos === null) {
+          return html`<div class="error-box">${reposError}</div>`;
+        }
+        if (repositories.length === 0) {
+          return html`<p class="muted">No repositories are registered.</p>`;
+        }
+      } else {
+        if (listing === null && listingError === null) {
+          return html`<${Loader} label="Reading TODOs" />`;
+        }
+        if (listing === null) {
+          return html`<div class="error-box">${listingError}</div>`;
+        }
+        if (!current) {
+          return html`<p style=${{ padding: "12px" }}>
+            No worktrees yet, so there is no TODO list to show.
+          </p>`;
+        }
+      }
+      return html`<${TodoList}
+        scope=${scope}
+        busy=${busy}
+        setBusy=${setBusy}
+        current=${current}
+        currentKey=${currentKey}
+        currentRepo=${currentRepo}
+        picker=${picker()}
+      />`;
     };
 
     return html`<section
@@ -2657,19 +2682,7 @@ export default function setup(pocket) {
         ${scopeButton("worktree", "Worktree")}
         ${scopeButton("repo", "Repository")}
       </div>
-      ${
-        scope === "overview"
-          ? html`<${RepositoryOverview} onOpen=${openRepository} />`
-          : html`<${TodoList}
-              scope=${scope}
-              busy=${busy}
-              setBusy=${setBusy}
-              worktreeChoice=${worktreeChoice}
-              setWorktreeChoice=${setWorktreeChoice}
-              repoChoice=${repoChoice}
-              setRepoChoice=${setRepoChoice}
-            />`
-      }
+      ${view()}
     </section>`;
   }
 
