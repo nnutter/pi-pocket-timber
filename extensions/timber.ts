@@ -1461,7 +1461,7 @@ async function openOrCreatePr(
   name: string,
   title: string,
   body: string,
-  options: { base?: string; draft?: boolean } = {},
+  options: { base?: string; draft?: boolean; autoMerge?: boolean } = {},
 ): Promise<{ url: string; number: number; created: boolean }> {
   checkRepoName(repo);
   checkBranchName(name, "worktree name");
@@ -1487,6 +1487,7 @@ async function openOrCreatePr(
     ...(options.base ? ["--base", options.base] : []),
     ...(draft.body.trim() ? ["--body", draft.body] : []),
     ...(options.draft ? ["--draft"] : []),
+    ...(options.autoMerge ? ["--auto-merge"] : []),
   ]);
   const printed = prFromCreateOutput(created.stdout);
   if (created.code === 0 && printed) return { ...printed, created: true };
@@ -2120,7 +2121,7 @@ export default function createTimber(host: unknown, web: Web) {
   const timberPrCreate = defineTool({
     name: "timber_pr_create",
     description:
-      "Open the pull request for a Timber worktree with `timber pr create`, after pushing its branch to origin/<branch> when origin lacks it or is behind. Defaults to the worktree of this session's folder. Use this instead of `gh pr create`.",
+      "Open the pull request for a Timber worktree with `timber pr create`, after pushing its branch to origin/<branch> when origin lacks it or is behind. Defaults to the worktree of this session's folder. Use this instead of `gh pr create`. With autoMerge, it turns on GitHub auto-merge, so GitHub merges the pull request once its checks pass.",
     parameters: obj({
       title: str({
         description:
@@ -2140,6 +2141,12 @@ export default function createTimber(host: unknown, web: Web) {
         }),
       ),
       draft: opt(bool({ description: "Open the pull request as a draft" })),
+      autoMerge: opt(
+        bool({
+          description:
+            "Turn on GitHub auto-merge, so GitHub merges the pull request once its checks pass",
+        }),
+      ),
       push: opt(
         bool({
           description:
@@ -2174,19 +2181,27 @@ export default function createTimber(host: unknown, web: Web) {
         worktree.name,
         title,
         "",
-        { base, draft: args.draft === true },
+        {
+          base,
+          draft: args.draft === true,
+          autoMerge: args.autoMerge === true,
+        },
       );
       await warmRow(worktree.repo, worktree.name);
 
       const pushedNote = pushed.pushed
         ? ` Pushed origin/${worktree.name}.`
         : "";
+      // An auto-merge rides on the pull request that this call opened: one that
+      // was already open keeps the settings it had.
+      const mergeNote =
+        created.created && args.autoMerge === true ? " Auto-merge is on." : "";
       const verb = created.created ? "Created" : "Found";
       return {
         output: [
           {
             type: "text" as const,
-            text: `${verb} the pull request of ${worktree.name}@${worktree.repo} on base ${base}: ${created.url} (#${created.number}).${pushedNote}`,
+            text: `${verb} the pull request of ${worktree.name}@${worktree.repo} on base ${base}: ${created.url} (#${created.number}).${pushedNote}${mergeNote}`,
           },
         ],
       };

@@ -113,6 +113,7 @@ Write the sidecar again after the files change: it records their hashes.
 - `timber pr create` names the base repository and branch from the branch's upstream, and refuses a branch GitHub does not have, with the push command to run.
   It never pushes, and it never changes the branch's upstream, so the extension removes neither; creating a PR no longer edits git config.
   `timber_pr_create` is the one exception to the missing push: it pushes the worktree's branch to `origin/<branch>` first when origin lacks it or is behind, the way `push.default = current` does, with an explicit refspec that never touches the upstream config and never forces.
+  With `autoMerge`, the tool passes `--auto-merge`, so GitHub merges the pull request by itself once its checks pass; every other call merges nothing.
 - A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, rewrites one item's text, or drops one line.
   An item is named by its line number and its text, so a file that changed under the panel is refused until the panel reads it again.
 - Removing a done task is possible here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is.
