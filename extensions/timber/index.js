@@ -2391,7 +2391,7 @@ export default function setup(pocket) {
               : "This worktree's own list"
           }
           style=${{ marginLeft: "auto", flex: "none" }}
-          >${scope === "repo" ? "TODO.repo.md" : "TODO.md"}</span
+          >TODO.md</span
         >
       </div>`;
   }
