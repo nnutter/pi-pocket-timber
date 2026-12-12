@@ -2397,13 +2397,14 @@ export default function setup(pocket) {
   }
 
   /**
-   * The TODOs page, whose toggle chooses the list below it: the worktree's own
-   * list, or the one its repository shares with every worktree of that
-   * repository. A write locks the toggle with the list that it writes to, so a
-   * tap cannot land on a list that the answer is about to replace.
+   * The TODOs page: one toggle, and the view that it chooses below. The
+   * worktree's own list and the list that its repository shares come from one
+   * worktree; the overview reads every registered repository at once. A write
+   * locks the toggle with the list that it writes to, so a tap cannot land on a
+   * list that the answer is about to replace.
    */
   function TodoPanel() {
-    const [scope, setScope] = useState("worktree");
+    const [scope, setScope] = useState("overview");
     // A write locks the list that it writes to, so a tap cannot land on a list
     // that the answer is about to replace.
     const [busy, setBusy] = useState(false);
@@ -2432,14 +2433,165 @@ export default function setup(pocket) {
       <div
         class="segmented"
         role="group"
-        aria-label="Which TODO list"
+        aria-label="Which TODO view"
         style=${{ flex: "none" }}
       >
+        ${scopeButton("overview", "Overview")}
         ${scopeButton("worktree", "Worktree")}
         ${scopeButton("repo", "Repository")}
       </div>
-      <${TodoList} scope=${scope} busy=${busy} setBusy=${setBusy} />
+      ${
+        scope === "overview"
+          ? html`<${RepositoryOverview} />`
+          : html`<${TodoList} scope=${scope} busy=${busy} setBusy=${setBusy} />`
+      }
     </section>`;
+  }
+
+  /**
+   * The TODO progress of every registered repository, with nothing to write:
+   * the counts of the list that every worktree of a repository shares. The
+   * repositories with open tasks come first, and each group keeps the order
+   * that `timber repo list --json` reports, so the work left is in view.
+   */
+  function RepositoryOverview() {
+    const [rows, setRows] = useState(null);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+      let alive = true;
+      const load = async () => {
+        try {
+          const answer = await pocket.api("repo-summaries");
+          if (!alive) return;
+          setRows(
+            Array.isArray(answer && answer.repositories)
+              ? answer.repositories
+              : [],
+          );
+          setError(null);
+        } catch (failure) {
+          if (!alive) return;
+          setError(
+            failure && failure.message ? failure.message : "Timber failed",
+          );
+        }
+      };
+      void load();
+      const timer = setInterval(() => {
+        void load();
+      }, 15000);
+      return () => {
+        alive = false;
+        clearInterval(timer);
+      };
+    }, []);
+
+    // A summary's counts, and nothing guessed about a field that is absent: a
+    // repository with no TODO list reads as no tasks.
+    const counts = (row) => {
+      const todo =
+        row && row.todo && typeof row.todo === "object" ? row.todo : {};
+      return {
+        done: typeof todo.done === "number" ? todo.done : 0,
+        total: typeof todo.total === "number" ? todo.total : 0,
+      };
+    };
+
+    if (rows === null && error === null) {
+      return html`<${Loader} label="Reading repositories" />`;
+    }
+    if (rows === null) {
+      return html`<div class="error-box">${error}</div>`;
+    }
+    if (rows.length === 0) {
+      return html`<p class="muted">No repositories are registered.</p>`;
+    }
+
+    // A stable sort, so each group keeps the order that timber lists.
+    const pending = (row) => {
+      const { done, total } = counts(row);
+      return total > done ? 1 : 0;
+    };
+    const ordered = [...rows].sort((a, b) => pending(b) - pending(a));
+    const totals = rows.reduce(
+      (sum, row) => {
+        const { done, total } = counts(row);
+        return { done: sum.done + done, total: sum.total + total };
+      },
+      { done: 0, total: 0 },
+    );
+
+    return html`
+      <div
+        style=${{
+          flex: "1",
+          minHeight: "0",
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+        }}
+      >
+        ${error && html`<div class="error-box">${error}</div>`}
+        <ul
+          style=${{ display: "flex", flexDirection: "column", listStyle: "none", margin: 0, padding: 0 }}
+        >
+          ${ordered.map((row) => {
+            const alias =
+              typeof row.alias === "string" && row.alias !== ""
+                ? row.alias
+                : typeof row.name === "string" && row.name !== ""
+                  ? row.name
+                  : "Unknown";
+            const origin = typeof row.origin === "string" ? row.origin : "";
+            const { done, total } = counts(row);
+            // The count of a list with work left is the row's point, so it
+            // keeps the text color; a finished one or no list is muted.
+            const open = total > done;
+            return html`<li
+              key=${alias}
+              title=${origin}
+              style=${{
+                display: "flex",
+                alignItems: "baseline",
+                gap: "8px",
+                borderTop: "1px solid var(--line)",
+                padding: "8px 0",
+              }}
+            >
+              <span style=${{ minWidth: "0", overflowWrap: "anywhere" }}
+                >${alias}</span
+              >
+              <span
+                class=${open ? "small" : "small muted"}
+                style=${{ marginLeft: "auto", flex: "none" }}
+                >${total === 0 ? "No tasks" : `${done} of ${total} done`}</span
+              >
+            </li>`;
+          })}
+        </ul>
+      </div>
+      <div
+        style=${{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          flex: "none",
+          borderTop: "1px solid var(--line)",
+          padding: "8px 0",
+        }}
+      >
+        <span class="small muted" aria-live="polite"
+          >${totals.done} of ${totals.total} done</span
+        >
+        <span
+          class="small muted mono"
+          style=${{ marginLeft: "auto", flex: "none" }}
+          >${rows.length} repositories</span
+        >
+      </div>
+    `;
   }
 
   // The AI subscription usage `timber quotas --json` reports: one section per
