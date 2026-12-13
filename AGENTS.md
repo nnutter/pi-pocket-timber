@@ -14,7 +14,7 @@ Work in this repo. `~/.pi-pocket/extensions/` is a deployment target, not a work
 1. `tsc` is NOT gated here: it needs Pi Pocket's private `_pocket.d.ts`, so type errors only surface on extension load.
    Reload the live install after deploying and watch for load errors.
 1. Commit in small, single-purpose commits.
-1. Deploy: `cp -r extensions/* ~/.pi-pocket/extensions/`, then toggle the extension off/on in Menu → Extensions to reload.
+1. Deploy: `mise run ext:install`, then toggle the extension off/on in Menu → Extensions to reload.
 
 ## Conventions
 
