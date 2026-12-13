@@ -66,6 +66,7 @@
       "POST remove",
       "POST todo-add",
       "POST todo-toggle",
+      "POST todo-edit",
       "POST todo-remove",
       "POST todo-prune",
       "POST pr-draft/:source"
