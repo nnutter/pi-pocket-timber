@@ -11,7 +11,15 @@ import {
   defineTool,
   section,
 } from "@earendil-works/pi-durable";
-import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import {
+  arr,
+  bool,
+  lit,
+  obj,
+  opt,
+  str,
+  union,
+} from "@earendil-works/pi-schema";
 import type { LinkedSessions, Web } from "./_pocket.d.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -407,6 +415,10 @@ type WorktreeCreation = {
   warnings: string[];
 };
 
+// A create that fills several repositories makes a worktree in each one, so it
+// waits longer than a read of one repository does.
+const CREATE_SEVERAL_TIMEOUT = 180_000;
+
 // One worktree of the same name in each repository. `timber create` takes one
 // name for every target, so the command creates them together and one listing
 // after it says which ones exist.
@@ -439,7 +451,10 @@ async function createWorktrees(
   const argv = ["create", target(first)];
   for (const repo of rest) argv.push("--repo", repo);
   if (up) argv.push("--upstream", up);
-  const result = await runTimber(argv);
+  const result = await runTimber(
+    argv,
+    repos.length > 1 ? CREATE_SEVERAL_TIMEOUT : undefined,
+  );
   // The prompt section's cached folders are older than these worktrees,
   // whatever the verification below finds.
   forgetWorktreeLookup();
@@ -1980,29 +1995,60 @@ const timberList = defineTool({
 const timberCreate = defineTool({
   name: "timber_create",
   description:
-    "Create a Timber worktree in a registered repo. Leave name empty to let Timber choose.",
+    "Create a Timber worktree in a registered repo, or one worktree of the same name in each of several repos. Leave name empty to let Timber choose; a name is required for several repos.",
   parameters: obj({
     repo: str({ description: "Registered repo, e.g. nnutter/timber" }),
+    repos: opt(
+      arr(str(), {
+        description:
+          "More registered repos, for one worktree of the same name in each",
+      }),
+    ),
     name: opt(str({ description: "Branch/worktree name (optional)" })),
     upstream: opt(str({ description: "Upstream branch (optional)" })),
   }),
   execute: async (args) => {
-    const created = await createWorktree(
-      args.repo,
+    // The same worktree in each target: the named repo first, then the rest in
+    // the order given, once each.
+    const targets = [...new Set([args.repo, ...(args.repos ?? [])])];
+    for (const repo of targets) checkRepoName(repo);
+    if (targets.length > 1 && (args.name ?? "").trim() === "") {
+      throw new Error(
+        `timber_create needs a name for ${targets.length} repositories: the worktree takes the same name in each.`,
+      );
+    }
+    const created = await createWorktrees(
+      targets,
       args.name ?? "",
       args.upstream ?? "",
     );
-    // The row exists now, and its push and PR state with it, so its button can
-    // say what it can do: a row with no cached read offers to remove the
+    // Each new row exists now, and its push and PR state with it, so its button
+    // can say what it can do: a row with no cached read offers to remove the
     // worktree that the person has just made.
-    await warmRow(created.worktree.repo, created.worktree.name);
+    for (const worktree of created.created) {
+      await warmRow(worktree.repo, worktree.name);
+    }
+    if (created.created.length === 0) {
+      throw new Error(
+        `No worktree was created for ${created.missing.join(", ")}.${created.detail ? ` ${created.detail}` : ""} Refresh before you try again.`,
+      );
+    }
+    const lines = created.created.map(formatWorktree);
+    // A command that made some of them and not the rest names both, so that the
+    // person sees which folders are there without making the others again.
+    const head =
+      lines.length === 1
+        ? `Created ${lines[0]}`
+        : `Created ${lines.length} worktrees:\n${lines.join("\n")}`;
+    const tail =
+      created.missing.length > 0
+        ? `\nNot created: ${created.missing.join(", ")}.${created.detail ? ` ${created.detail}` : ""} Refresh before you make those again.`
+        : "";
+    const notes = created.warnings.length
+      ? `\nwarnings: ${created.warnings.join("\n")}`
+      : "";
     return {
-      output: [
-        {
-          type: "text" as const,
-          text: `Created ${formatWorktree(created.worktree)}${created.warnings.length ? `\nwarnings: ${created.warnings.join("\n")}` : ""}`,
-        },
-      ],
+      output: [{ type: "text" as const, text: `${head}${tail}${notes}` }],
     };
   },
 });
