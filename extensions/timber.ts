@@ -1702,6 +1702,28 @@ function todoFailure(
   return new Error(cliMessage(result, fallback));
 }
 
+// Remove the completed items of one TODO list, or of both of them, and keep the
+// items that still have open children. timber reports what it removed on
+// stderr, and a dry run reports what it would remove. The selector names the
+// same list that a read names, so a prune and a read cannot disagree about
+// which file they mean.
+async function pruneTodoList(
+  repo: string,
+  name: string,
+  scope: TodoSelectorScope,
+  dryRun: boolean,
+): Promise<string> {
+  const argv = ["todo", "prune", todoSelector(repo, name, scope)];
+  if (scope === "worktree") argv.push("--worktree");
+  if (scope === "both") argv.push("--both");
+  if (dryRun) argv.push("--dry-run");
+  const result = await runTimber(argv);
+  if (result.code !== 0) {
+    throw todoFailure(result, `timber todo prune failed (exit ${result.code})`);
+  }
+  return result.stderr.trim();
+}
+
 // The `timber todo --json` document, with each item's depth resolved from the
 // id of the item that it nests under.
 function parseTodoList(scope: TodoScope, stdout: string): TodoList {
@@ -2282,7 +2304,7 @@ function worktreeRules(worktree: Worktree): string {
   return [
     `This session works in the Timber worktree \`${worktree.name}@${worktree.repo}\` at \`${worktree.path}\`. Change files only in this folder. Do not read, edit, or commit in another worktree, in another checkout of the repository, or in a scratch folder such as \`/tmp\`. Git keeps the repository's data outside this folder, and this worktree's \`.git\` file points to it: a \`git\` command writes there, and that is part of working here.`,
     "Ask the person to approve a new worktree before you make one with `timber_create`, and again before you start work in it.",
-    "Use the `timber_*` tools to manage worktrees and their pull requests (`timber_list`, `timber_create`, `timber_remove`, `timber_start_session`, `timber_pr_create`). Do not run `git worktree add`. Do not run `gh pr create`: `timber_pr_create` opens a worktree's pull request, and `gh` reads and merges pull requests here.",
+    "Use the `timber_*` tools to manage worktrees and their pull requests, and their TODO lists (`timber_list`, `timber_create`, `timber_remove`, `timber_start_session`, `timber_pr_create`, `timber_todo_prune`). Do not run `git worktree add`. Do not run `gh pr create`: `timber_pr_create` opens a worktree's pull request, and `gh` reads and merges pull requests here.",
     "When the work must change more than one worktree or repository, start a linked session in each of them with `timber_start_session`. Start one in this worktree too for the work that belongs here, then coordinate the linked sessions and leave their edits to them. A linked session does not start linked sessions: do the work in it.",
   ].join("\n");
 }
@@ -2468,6 +2490,91 @@ export default function createTimber(host: unknown, web: Web) {
           {
             type: "text" as const,
             text: `Bumped ${worktree.name}@${worktree.repo} to ${tag} and pushed it to origin.${releaseNote}`,
+          },
+        ],
+      };
+    },
+  });
+
+  // The completed items of a TODO list, removed. timber keeps an item that still
+  // has open children, so a prune cannot leave a parent's children without the
+  // parent. The lists are the ones that the TODOs page reads, which the
+  // selector names the same way, and the command reports what it removed.
+  const timberTodoPrune = defineTool({
+    name: "timber_todo_prune",
+    description:
+      "Remove the completed TODO items of a Timber worktree or repository with `timber todo prune`, keeping items that still have open children. Defaults to the worktree of this session's folder. With dryRun it lists what it would remove and removes nothing.",
+    parameters: obj({
+      scope: opt(
+        union([lit("worktree"), lit("repo"), lit("both")], {
+          description:
+            "Which list to prune: the worktree's own, the one its repository shares, or both (default worktree)",
+        }),
+      ),
+      repo: opt(
+        str({
+          description:
+            "Registered repo, e.g. nnutter/timber; with name, for a worktree other than this session's",
+        }),
+      ),
+      name: opt(
+        str({
+          description:
+            "Worktree/branch name, with repo; a worktree list needs it, a repository's list does not",
+        }),
+      ),
+      dryRun: opt(
+        bool({
+          description: "List what would be removed and remove nothing",
+        }),
+      ),
+    }),
+    execute: async (args, api, context) => {
+      const scope = args.scope ?? "worktree";
+      const namedRepo = (args.repo ?? "").trim();
+      const namedName = (args.name ?? "").trim();
+
+      // A prune names one worktree, or one repository's list, which belongs to
+      // no worktree. A name alone names neither, so it asks for the repository
+      // rather than guess one of several worktrees of that name.
+      if (namedRepo === "" && namedName !== "") {
+        throw new Error(
+          "timber_todo_prune needs repo with name: pass both, or neither to prune the session worktree's list.",
+        );
+      }
+      // The repository's own list needs no worktree; the other two scopes name
+      // one, so they need its name.
+      if (scope !== "repo" && namedRepo !== "" && namedName === "") {
+        throw new Error(
+          `timber_todo_prune needs name to prune ${scope === "both" ? "both lists" : "a worktree's list"}: pass repo and name together.`,
+        );
+      }
+
+      const folder =
+        namedRepo === "" ? (await api.agent(context)).cwd : undefined;
+      let repo = namedRepo;
+      let name = namedName;
+      if (repo === "") {
+        const worktree = await toolWorktree(undefined, undefined, folder);
+        repo = worktree.repo;
+        name = worktree.name;
+      }
+
+      const report = await pruneTodoList(
+        repo,
+        name,
+        scope,
+        args.dryRun === true,
+      );
+      // The counts of the repository lists and of the row changed, so every
+      // open tab reads them again. A dry run changed nothing.
+      if (args.dryRun !== true) await announceState();
+      const target = scope === "repo" ? `@${repo}` : `${name}@${repo}`;
+      return {
+        output: [
+          {
+            type: "text" as const,
+            text: report === "" ? `Nothing to report from ${target}.` : report,
           },
         ],
       };
@@ -3451,6 +3558,7 @@ export default function createTimber(host: unknown, web: Web) {
       timberRepoRemove,
       timberFetch,
       timberRepoGrep,
+      timberTodoPrune,
       timberStartSession,
     ],
   });
