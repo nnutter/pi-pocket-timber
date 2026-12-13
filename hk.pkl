@@ -10,7 +10,7 @@ local prettier = (Hk.prettier) {
   glob = List("**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.json")
 }
 
-hooks = (Hooks.all(List("toml", "yaml"))) {
+hooks = (Hooks.all(List("shell", "toml", "yaml"))) {
   ["check"] {
     steps {
       ["prettier"] = prettier

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Put the extension where Pi Pocket reads it: the module and its zero-build
+# browser folder, in the drop-in folder of the data directory.
+#
+#   mise run ext:install             # into ~/.pi-pocket
+#   mise run ext:install --dry-run   # say what it would write
+set -euo pipefail
+
+readonly USAGE='usage: install-extension [--dry-run]'
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+readonly root
+readonly data=${PI_POCKET_DATA:-$HOME/.pi-pocket}
+readonly dropins=$data/extensions
+
+usage_error() {
+  printf 'install-extension: %s\n%s\n' "$1" "$USAGE" >&2
+}
+
+# Copy one file, or one folder and what it holds, to `to`.
+copy() {
+  local dry_run=$1 from=$2 to=$3
+
+  if [[ $dry_run == true ]]; then
+    printf 'would write %s\n' "$to"
+    return 0
+  fi
+  mkdir -p -- "$(dirname -- "$to")"
+  if [[ -d $from ]]; then
+    mkdir -p -- "$to"
+    cp -R -- "$from/." "$to/"
+  else
+    cp -- "$from" "$to"
+  fi
+  printf 'wrote %s\n' "$to"
+}
+
+# The installed files that the checkout no longer has: a file that was renamed
+# or dropped stays in the drop-in folder, and Pi Pocket still loads it.
+strays() {
+  local installed=$1 source=$2 path name
+
+  [[ -d $installed ]] || return 0
+  for path in "$installed"/*; do
+    [[ -e $path ]] || continue
+    name=$(basename -- "$path")
+    if [[ ! -e $source/$name ]]; then
+      printf 'stale, not in the checkout: %s\n' "$path"
+    fi
+  done
+}
+
+main() {
+  local dry_run=false
+
+  while (($# > 0)); do
+    case $1 in
+    --dry-run) dry_run=true ;;
+    -h | --help)
+      printf '%s\n' "$USAGE"
+      return 0
+      ;;
+    *)
+      usage_error "unknown option: $1"
+      return 2
+      ;;
+    esac
+    shift
+  done
+
+  copy "$dry_run" "$root/extensions/timber.ts" "$dropins/timber.ts"
+  copy "$dry_run" "$root/extensions/timber" "$dropins/timber"
+
+  if [[ $dry_run == false ]]; then
+    strays "$dropins/timber" "$root/extensions/timber"
+    printf '\nTurn it on in Menu → Extensions → Timber.\n'
+  fi
+}
+
+main "$@"

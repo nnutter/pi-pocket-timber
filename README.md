@@ -16,7 +16,12 @@ Wraps the `timber` CLI on the server (with `gh` for pull requests, and `gh stack
 
 ## Install
 
-Manual:
+```sh
+mise run ext:install
+```
+
+It copies the module and its browser folder into `~/.pi-pocket/extensions` (or `$PI_POCKET_DATA/extensions`), and `--dry-run` says what it would write.
+By hand, the same copy is:
 
 ```sh
 cp -r extensions/* ~/.pi-pocket/extensions/
@@ -48,9 +53,11 @@ Write the sidecar again after the files change: it records their hashes.
   The worktree the session works in stays first, marked with an accent stripe, whatever the search and the sort say.
   A row's status is one line: the session button, then the TODO and review counts beside it, then the commit count next to the one action button; a count of zero is left out.
   The button's color says what it will do: periwinkle removes, green merges or acts on a clean worktree, amber is a dirty worktree or checks still running, red is a failed check run or a branch that must be synced first
-- **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree and a toggle for the list that its repository shares with every worktree of that repository.
+- **TODOs page** (rail + launcher), and a panel on a wide screen: the tasks of the worktree the session works in, with a picker for another worktree beside the tabs and a toggle for the list that its repository shares with every worktree of that repository.
+  The picker shares the tabs' row on a wide screen and takes its own line on a phone.
   The Repository entry picks any registered repository, with or without a worktree.
-  A task is added in one field, ticked to done, or removed with two taps; nested tasks stay indented, and done tasks are struck through.
+  A task is added in one field, ticked to done, or removed with two taps; the pencil beside a removal edits its text in place, with the caret after the last letter, and Enter or a tap elsewhere keeps it.
+  Nested tasks stay indented, and done tasks are struck through.
   The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the `TODO.md` that its repository keeps for every worktree of it: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --worktree --path` resolve them.
   The toggle opens on **Overview**: every registered repository with the counts of the `TODO.md` its worktrees share, the repositories with open tasks first, as `timber repo list --json` summarizes them.
   An alias opens that repository's list in the Repository view, so a repository with no worktree opens too.
@@ -77,7 +84,7 @@ Write the sidecar again after the files change: it records their hashes.
   Merging runs `gh stack merge`, so the chosen PR and every PR below it land together or not at all
 - **Action button**: one per row, chosen by what the row needs, and drawn only when it can act.
   A worktree whose PR is in a stack has no merge button of its own: its stack lines carry the merges, and the row keeps the worktree actions (push, delete, create)
-  A ready pull request offers its merge; one that cannot merge yet opens the pull request (its title says why not), and both wear the merge glyph; unpushed commits offer a push; a worktree that can be removed offers delete; a row with no PR opens the create form (a subject and body, or an empty form that describes the commits ahead of the branch's upstream, or a `pi`-written draft).
+  A ready pull request offers its merge; one that cannot merge yet opens the pull request (its title says why not), and both wear the merge glyph; unpushed commits offer a push; a worktree that can be removed offers delete; a row with no PR opens the create form (a subject and body, or an empty form that describes the commits ahead of the branch's upstream, or a `pi`-written draft, and a checkbox that turns on GitHub auto-merge).
   A merged worktree with uncommitted changes, or one whose git status is unknown, shows no button and says why in a note.
   Creating one does not open a browser tab: the notice names the PR, and the row links it
 - **Upload**: when a PR is open and the worktree has unpushed commits over `origin/<branch>` with a fast-forward path, push via explicit `git push origin HEAD:<name>` (works under any `push.default`, never touches upstream, never force).
@@ -106,7 +113,8 @@ Write the sidecar again after the files change: it records their hashes.
 - `timber pr create` names the base repository and branch from the branch's upstream, and refuses a branch GitHub does not have, with the push command to run.
   It never pushes, and it never changes the branch's upstream, so the extension removes neither; creating a PR no longer edits git config.
   `timber_pr_create` is the one exception to the missing push: it pushes the worktree's branch to `origin/<branch>` first when origin lacks it or is behind, the way `push.default = current` does, with an explicit refspec that never touches the upstream config and never forces.
-- A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, or drops one line.
+  The tool's `autoMerge`, and the create form's checkbox, pass `--auto-merge`, so GitHub merges the pull request by itself once its checks pass; every other call merges nothing.
+- A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, rewrites one item's text, or drops one line.
   An item is named by its line number and its text, so a file that changed under the panel is refused until the panel reads it again.
 - Removing a done task is possible here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is.
 - The module shells out to `timber`, `gh`, and `git` as described above, and reads nothing else off the machine.
@@ -119,6 +127,7 @@ MIT — see [LICENSE](LICENSE).
 
 mise + hk, following the go-template baseline adapted for TypeScript:
 
-- `mise run check` — prettier, mdlint, betterleaks, tombi, yamlfmt (CI runs the same)
+- `mise run check` — prettier, mdlint, betterleaks, shfmt, shellcheck, tombi, yamlfmt (CI runs the same)
+- `mise run ext:install` — copy the extension into `~/.pi-pocket/extensions`
 - `mise run fix` — apply the formatters
 - `mise run setup` — install git hooks (secret scan on pre-commit, Change-Id on commit-msg)

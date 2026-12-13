@@ -23,6 +23,10 @@ export default function setup(pocket) {
   const TRASH_PATH =
     "M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2M6.5 7l.9 12.1a2 2 0 002 1.9h5.2a2 2 0 002-1.9L17.5 7M10 11v6M14 11v6";
 
+  /** The pencil path of the button that makes a TODO's text editable. */
+  const PENCIL_PATH =
+    "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4";
+
   /** The paths of the merge glyph: a merge button, and an open PR's button. */
   const MERGE_ICON_PATHS = [
     "M15 13.25a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm-12.5 6a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm0-14.5a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0ZM5.75 6.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 6.5Zm0 14.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 21Zm12.5-6a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 18.25 15Z",
@@ -344,6 +348,9 @@ export default function setup(pocket) {
     const [prWorktree, setPrWorktree] = useState(null);
     const [prTitle, setPrTitle] = useState("");
     const [prBody, setPrBody] = useState("");
+    // Whether the pull request that the form opens turns on GitHub auto-merge:
+    // off unless the person ticks it, so a form left as it is merges nothing.
+    const [prAutoMerge, setPrAutoMerge] = useState(false);
     const [drafting, setDrafting] = useState(false);
     const draftRun = useRef(0);
     // The id of the open popover ("add"), or null. Each popover's anchor
@@ -746,13 +753,13 @@ export default function setup(pocket) {
 
     // The PR is not opened in a tab here: the row links it, so the person
     // decides where to read it.
-    const doPr = async (worktree, title, body) => {
+    const doPr = async (worktree, title, body, autoMerge) => {
       startAction(rowAction("pr", worktree));
       setNotice("");
       try {
         const result = await pocket.api(
           "pr",
-          { repo: worktree.repo, name: worktree.name, title, body },
+          { repo: worktree.repo, name: worktree.name, title, body, autoMerge },
           { method: "POST" },
         );
         // Close this row's form only: another row may have opened one while
@@ -764,7 +771,7 @@ export default function setup(pocket) {
         );
         setNotice(
           result.created
-            ? `Created PR #${result.number}.`
+            ? `Created PR #${result.number}.${autoMerge ? " Auto-merge is on." : ""}`
             : `PR #${result.number} already exists.`,
         );
         setError(null);
@@ -1858,6 +1865,7 @@ export default function setup(pocket) {
                         setDrafting(false);
                         setPrTitle("");
                         setPrBody("");
+                        setPrAutoMerge(false);
                         setError(null);
                         setPrWorktree(w);
                       }}
@@ -1915,7 +1923,7 @@ export default function setup(pocket) {
                       );
                       return;
                     }
-                    void doPr(prWorktree, prTitle, prBody);
+                    void doPr(prWorktree, prTitle, prBody, prAutoMerge);
                   }}
                   style=${BOXED}
                 >
@@ -1946,6 +1954,18 @@ export default function setup(pocket) {
                       rows="5"
                       onInput=${(e) => setPrBody(e.target.value)}
                     ></textarea>
+                  </label>
+                  <label
+                    style=${{ display: "flex", alignItems: "center", gap: "8px" }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked=${prAutoMerge}
+                      disabled=${toolbarBusy || rowBusy(w) || drafting}
+                      onChange=${(e) => setPrAutoMerge(e.target.checked)}
+                      style=${{ flex: "none", width: "16px", height: "16px", margin: "0", padding: "0", accentColor: "var(--accent)" }}
+                    />
+                    <span class="small">Auto-merge when the checks pass</span>
                   </label>
                   <div
                     style=${{ display: "flex", gap: "6px", flexWrap: "wrap" }}
@@ -2051,34 +2071,408 @@ export default function setup(pocket) {
     scope,
     busy,
     setBusy,
-    worktreeChoice,
-    setWorktreeChoice,
-    repoChoice,
-    setRepoChoice,
+    current,
+    currentKey,
+    currentRepo,
   }) {
-    const sessionPath = useSessionPath();
-    // The worktrees, for the picker and for the session's own worktree, and the
-    // registered repositories, for the repository scope's picker. Neither read
-    // touches a pull request, so a panel that only shows TODOs costs no `gh`
-    // call.
-    const [listing, setListing] = useState(null);
-    const [listingError, setListingError] = useState(null);
-    const [repos, setRepos] = useState(null);
-    const [reposError, setReposError] = useState(null);
     const [list, setList] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
     // The text of the item being added, and the id and text of the item whose
-    // removal is armed: its next tap removes it, as in the worktree rows.
+    // removal is armed: its next tap removes it, as in the worktree rows. The
+    // one being edited holds the text of its field.
     const [draft, setDraft] = useState("");
     const [armed, setArmed] = useState(null);
+    const [editing, setEditing] = useState(null);
+    const [editText, setEditText] = useState("");
     // Reading again after a write: the file is the truth, so every change
     // re-reads it, and the poll restarts with the new list.
     const [reloadTick, setReloadTick] = useState(0);
     const readRun = useRef(0);
-    const lastSessionPath = useRef(null);
     const draftInput = useRef(null);
     const armedTimer = useRef(null);
+    const editInput = useRef(null);
+    // Set by the first save of an edit, so the field's blur after Enter, or a
+    // second tap, does not write the same text twice.
+    const editSaved = useRef(false);
+
+    // The list's address: a worktree needs its name, a repository needs none,
+    // since its list belongs to the repository itself.
+    const listAt =
+      scope === "repo"
+        ? currentRepo
+          ? `todo?repo=${encodeURIComponent(currentRepo)}&scope=repo`
+          : null
+        : currentKey && current
+          ? `todo?repo=${encodeURIComponent(current.repo)}&name=${encodeURIComponent(current.name)}&scope=worktree`
+          : null;
+
+    // Read the list when the list or the scope changes, and again every 15 s: a
+    // session may write TODO.md while the panel is open.
+    useEffect(() => {
+      if (listAt === null) return undefined;
+      const run = ++readRun.current;
+      let alive = true;
+      const load = async () => {
+        try {
+          const answer = await pocket.api(listAt);
+          if (!alive || run !== readRun.current) return;
+          setList(answer);
+          setError(null);
+        } catch (failure) {
+          if (!alive || run !== readRun.current) return;
+          setList(null);
+          setError(
+            failure && failure.message ? failure.message : "TODO failed",
+          );
+        }
+      };
+      setLoading(true);
+      void load().finally(() => {
+        if (alive && run === readRun.current) setLoading(false);
+      });
+      const timer = setInterval(() => {
+        void load();
+      }, 15000);
+      return () => {
+        alive = false;
+        clearInterval(timer);
+      };
+    }, [listAt, reloadTick]);
+
+    useEffect(
+      () => () => {
+        if (armedTimer.current) clearTimeout(armedTimer.current);
+      },
+      [],
+    );
+
+    // The field of the item being edited takes the focus with the caret after
+    // its last character, so a tap on the pencil types at the end of the task.
+    useEffect(() => {
+      if (editing === null || editInput.current === null) return;
+      const field = editInput.current;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }, [editing]);
+
+    // One write at a time. The answer is the list as timber reads the file
+    // afterwards, and a re-read follows it, so the panel shows the file and not
+    // what the write hoped it did.
+    const write = async (route, fields) => {
+      const target =
+        scope === "repo"
+          ? currentRepo
+            ? { repo: currentRepo, name: "" }
+            : null
+          : current
+            ? { repo: current.repo, name: current.name }
+            : null;
+      if (!target) return null;
+      setBusy(true);
+      setError(null);
+      try {
+        const answer = await pocket.api(
+          route,
+          { ...target, scope, ...fields },
+          { method: "POST" },
+        );
+        setList(answer);
+        return answer;
+      } catch (failure) {
+        setError(
+          failure && failure.message ? failure.message : "The write failed",
+        );
+        return null;
+      } finally {
+        setBusy(false);
+        setReloadTick((n) => n + 1);
+      }
+    };
+
+    const addTodo = async (event) => {
+      event.preventDefault();
+      const text = draft.trim();
+      if (!text || busy) return;
+      const answer = await write("todo-add", { text });
+      if (answer === null) return;
+      setDraft("");
+      if (draftInput.current) draftInput.current.focus();
+    };
+
+    const toggleTodo = (todo) => {
+      if (busy) return;
+      void write("todo-toggle", {
+        id: todo.id,
+        title: todo.title,
+        complete: !todo.complete,
+      });
+    };
+
+    // The item whose text is being edited: its line, or nothing.
+    const startEdit = (todo) => {
+      if (busy) return;
+      editSaved.current = false;
+      setEditing(`${todo.id}\0${todo.title}`);
+      setEditText(todo.title);
+    };
+
+    // Enter, the save button, or a tap elsewhere keeps the text; an empty one,
+    // or the text it started with, writes nothing.
+    const saveEdit = (todo) => {
+      if (editSaved.current) return;
+      editSaved.current = true;
+      setEditing(null);
+      const text = editText.trim();
+      if (text === "" || text === todo.title) return;
+      void write("todo-edit", { id: todo.id, title: todo.title, text });
+    };
+
+    const cancelEdit = () => {
+      editSaved.current = true;
+      setEditing(null);
+    };
+
+    // A removal takes two taps: the first arms it, and the second within 5 s
+    // drops the line. The ids are line numbers, so the title goes with them.
+    const removeTodo = (todo) => {
+      if (busy) return;
+      const key = `${todo.id}\0${todo.title}`;
+      if (armed !== key) {
+        setArmed(key);
+        if (armedTimer.current) clearTimeout(armedTimer.current);
+        armedTimer.current = setTimeout(() => setArmed(null), 5000);
+        return;
+      }
+      setArmed(null);
+      if (armedTimer.current) clearTimeout(armedTimer.current);
+      void write("todo-remove", { id: todo.id, title: todo.title });
+    };
+
+    const todos = (list && list.todos) || [];
+    const done = list ? list.summary.complete : 0;
+    const total = list ? list.summary.complete + list.summary.incomplete : 0;
+
+    return html`<form
+        onSubmit=${addTodo}
+        style=${{ display: "flex", gap: "6px", flex: "none" }}
+      >
+        <input
+          ref=${(el) => {
+            draftInput.current = el;
+          }}
+          value=${draft}
+          placeholder="Add a task"
+          aria-label="New task"
+          disabled=${busy}
+          onInput=${(e) => setDraft(e.target.value)}
+          style=${{ flex: "1", minWidth: "0" }}
+        />
+        <button
+          class="button primary"
+          type="submit"
+          disabled=${busy || !draft.trim()}
+        >
+          ${busy ? html`<${Spinner} label="Saving the task" />` : "Add"}
+        </button>
+      </form>
+      <div
+        style=${{ flex: "1", minHeight: "0", overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}
+      >
+        ${error && html`<div class="error-box">${error}</div>`}
+        ${
+          loading &&
+          !list &&
+          !error &&
+          html`<${Loader} label="Reading TODOs" />`
+        }
+        ${
+          list &&
+          todos.length === 0 &&
+          html`<p class="muted">
+            No tasks in
+            ${scope === "repo" ? "this repository's list" : "this worktree's list"}.
+          </p>`
+        }
+        <ul
+          style=${{ display: "flex", flexDirection: "column", listStyle: "none", margin: 0, padding: 0 }}
+        >
+          ${todos.map((todo) => {
+            const removeKey = `${todo.id}\0${todo.title}`;
+            const armedRow = armed === removeKey;
+            const editingRow = editing === removeKey;
+            return html`<li
+              key=${`${todo.id}`}
+              style=${{ borderTop: "1px solid var(--line)", paddingLeft: `${todo.depth * 14}px` }}
+            >
+              <div
+                style=${{ display: "flex", alignItems: "center", gap: "6px", padding: "3px 0" }}
+              >
+                ${
+                  editingRow
+                    ? html`<input
+                        ref=${editInput}
+                        value=${editText}
+                        disabled=${busy}
+                        aria-label=${`Edit ${todo.title}`}
+                        onInput=${(event) => setEditText(event.target.value)}
+                        onKeyDown=${(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            saveEdit(todo);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelEdit();
+                          }
+                        }}
+                        onBlur=${() => saveEdit(todo)}
+                        style=${{ flex: "1", minWidth: "0", padding: "4px 8px" }}
+                      />`
+                    : html`<label
+                        style=${{ display: "flex", alignItems: "flex-start", gap: "8px", minWidth: "0", flex: "1" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked=${todo.complete}
+                          disabled=${busy}
+                          aria-label=${`${todo.complete ? "Done" : "Open"}: ${todo.title}`}
+                          onChange=${() => toggleTodo(todo)}
+                          style=${{ flex: "none", width: "15px", height: "15px", margin: "2px 0 0", padding: "0", accentColor: "var(--accent)" }}
+                        />
+                        <span
+                          style=${{
+                            minWidth: "0",
+                            overflowWrap: "anywhere",
+                            ...(todo.complete
+                              ? {
+                                  color: "var(--muted)",
+                                  textDecoration: "line-through",
+                                }
+                              : {}),
+                          }}
+                          >${todo.title}</span
+                        >
+                      </label>`
+                }
+                <button
+                  class="button small"
+                  type="button"
+                  disabled=${busy}
+                  title=${
+                    editingRow
+                      ? `Save the text of ${todo.title}`
+                      : `Edit the text of ${todo.title}`
+                  }
+                  aria-label=${
+                    editingRow
+                      ? `Save the text of ${todo.title}`
+                      : `Edit the text of ${todo.title}`
+                  }
+                  onClick=${() => (editingRow ? saveEdit(todo) : startEdit(todo))}
+                  style=${{
+                    ...iconButton(BUTTON_SIZE),
+                    color: editingRow ? "var(--ok)" : "var(--text)",
+                  }}
+                >
+                  ${
+                    editingRow
+                      ? html`<${Icon} name="check" size=${16} />`
+                      : html`<${Icon} path=${PENCIL_PATH} size=${16} />`
+                  }
+                </button>
+                <button
+                  class="button small"
+                  type="button"
+                  disabled=${busy || editingRow}
+                  title=${
+                    armedRow
+                      ? `Click again within 5s to remove ${todo.title}`
+                      : `Remove ${todo.title}`
+                  }
+                  aria-label=${
+                    armedRow
+                      ? `Confirm remove ${todo.title}`
+                      : `Remove ${todo.title}`
+                  }
+                  onClick=${() => removeTodo(todo)}
+                  style=${{
+                    ...iconButton(BUTTON_SIZE),
+                    // The armed button shows a word instead of a glyph, so it
+                    // grows to fit the word. The unarmed one keeps the square
+                    // of the box, whose width a `width` of `undefined` would
+                    // take away.
+                    ...(armedRow ? { width: "auto", padding: "0 8px" } : {}),
+                    fontSize: "12px",
+                    fontWeight: armedRow ? "700" : "400",
+                    color: armedRow ? "var(--err)" : REMOVE_COLOR,
+                  }}
+                >
+                  ${
+                    armedRow
+                      ? "Remove?"
+                      : html`<${Icon} path=${TRASH_PATH} size=${16} />`
+                  }
+                </button>
+              </div>
+            </li>`;
+          })}
+        </ul>
+      </div>
+      <div
+        style=${{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          flex: "none",
+          borderTop: "1px solid var(--line)",
+          padding: "8px 0",
+        }}
+      >
+        <span class="small muted" aria-live="polite"
+          >${list ? `${done} of ${total} done` : ""}</span
+        >
+        <span
+          class="small muted mono"
+          title=${
+            scope === "repo"
+              ? "The list that every worktree of this repository shares"
+              : "This worktree's own list"
+          }
+          style=${{ marginLeft: "auto", flex: "none" }}
+          >TODO.md</span
+        >
+      </div>`;
+  }
+
+  /**
+   * The TODOs page: one toggle and the picker beside it, then the view that
+   * they choose. The worktree's own list and the list that its repository
+   * shares come from one worktree; the overview reads every registered
+   * repository at once. A write locks the toggle with the list that it writes
+   * to, so a tap cannot land on a list that the answer is about to replace.
+   */
+  function TodoPanel() {
+    // The page opens on the overview, which reads every repository at once.
+    const [scope, setScope] = useState("overview");
+    // A write locks the list that it writes to, so a tap cannot land on a list
+    // that the answer is about to replace.
+    const [busy, setBusy] = useState(false);
+    // The worktree that the Worktree view reads, and the repository that the
+    // Repository view does. They live here, so that an alias of the overview
+    // opens that repository's list and a switch back keeps the choice.
+    const [worktreeChoice, setWorktreeChoice] = useState(null);
+    const [repoChoice, setRepoChoice] = useState(null);
+
+    // The worktrees, for the picker beside the tabs and for the session's own
+    // worktree, and the registered repositories, for the repository scope's
+    // picker. Neither read touches a pull request, so a panel that only shows
+    // TODOs costs no `gh` call.
+    const sessionPath = useSessionPath();
+    const [listing, setListing] = useState(null);
+    const [listingError, setListingError] = useState(null);
+    const [repos, setRepos] = useState(null);
+    const [reposError, setReposError] = useState(null);
+    const lastSessionPath = useRef(null);
 
     useEffect(() => {
       let alive = true;
@@ -2172,355 +2566,9 @@ export default function setup(pocket) {
       (repositories[0] && repositories[0].name) ||
       "";
 
-    // The list's address: a worktree needs its name, a repository needs none,
-    // since its list belongs to the repository itself.
-    const listAt =
-      scope === "repo"
-        ? currentRepo
-          ? `todo?repo=${encodeURIComponent(currentRepo)}&scope=repo`
-          : null
-        : currentKey && current
-          ? `todo?repo=${encodeURIComponent(current.repo)}&name=${encodeURIComponent(current.name)}&scope=worktree`
-          : null;
-
-    // Read the list when the list or the scope changes, and again every 15 s: a
-    // session may write TODO.md while the panel is open.
-    useEffect(() => {
-      if (listAt === null) return undefined;
-      const run = ++readRun.current;
-      let alive = true;
-      const load = async () => {
-        try {
-          const answer = await pocket.api(listAt);
-          if (!alive || run !== readRun.current) return;
-          setList(answer);
-          setError(null);
-        } catch (failure) {
-          if (!alive || run !== readRun.current) return;
-          setList(null);
-          setError(
-            failure && failure.message ? failure.message : "TODO failed",
-          );
-        }
-      };
-      setLoading(true);
-      void load().finally(() => {
-        if (alive && run === readRun.current) setLoading(false);
-      });
-      const timer = setInterval(() => {
-        void load();
-      }, 15000);
-      return () => {
-        alive = false;
-        clearInterval(timer);
-      };
-    }, [listAt, reloadTick]);
-
-    useEffect(
-      () => () => {
-        if (armedTimer.current) clearTimeout(armedTimer.current);
-      },
-      [],
-    );
-
-    // One write at a time. The answer is the list as timber reads the file
-    // afterwards, and a re-read follows it, so the panel shows the file and not
-    // what the write hoped it did.
-    const write = async (route, fields) => {
-      const target =
-        scope === "repo"
-          ? currentRepo
-            ? { repo: currentRepo, name: "" }
-            : null
-          : current
-            ? { repo: current.repo, name: current.name }
-            : null;
-      if (!target) return null;
-      setBusy(true);
-      setError(null);
-      try {
-        const answer = await pocket.api(
-          route,
-          { ...target, scope, ...fields },
-          { method: "POST" },
-        );
-        setList(answer);
-        return answer;
-      } catch (failure) {
-        setError(
-          failure && failure.message ? failure.message : "The write failed",
-        );
-        return null;
-      } finally {
-        setBusy(false);
-        setReloadTick((n) => n + 1);
-      }
-    };
-
-    const addTodo = async (event) => {
-      event.preventDefault();
-      const text = draft.trim();
-      if (!text || busy) return;
-      const answer = await write("todo-add", { text });
-      if (answer === null) return;
-      setDraft("");
-      if (draftInput.current) draftInput.current.focus();
-    };
-
-    const toggleTodo = (todo) => {
-      if (busy) return;
-      void write("todo-toggle", {
-        id: todo.id,
-        title: todo.title,
-        complete: !todo.complete,
-      });
-    };
-
-    // A removal takes two taps: the first arms it, and the second within 5 s
-    // drops the line. The ids are line numbers, so the title goes with them.
-    const removeTodo = (todo) => {
-      if (busy) return;
-      const key = `${todo.id}\0${todo.title}`;
-      if (armed !== key) {
-        setArmed(key);
-        if (armedTimer.current) clearTimeout(armedTimer.current);
-        armedTimer.current = setTimeout(() => setArmed(null), 5000);
-        return;
-      }
-      setArmed(null);
-      if (armedTimer.current) clearTimeout(armedTimer.current);
-      void write("todo-remove", { id: todo.id, title: todo.title });
-    };
-
-    // The picker's own read comes first: without it, nothing below names a
-    // list.
-    if (scope === "repo") {
-      if (repos === null && reposError === null) {
-        return html`<${Loader} label="Reading repositories" />`;
-      }
-      if (repos === null) {
-        return html`<div class="error-box">${reposError}</div>`;
-      }
-      if (repositories.length === 0) {
-        return html`<p class="muted">No repositories are registered.</p>`;
-      }
-    } else {
-      if (listing === null && listingError === null) {
-        return html`<${Loader} label="Reading TODOs" />`;
-      }
-      if (listing === null) {
-        return html`<div class="error-box">${listingError}</div>`;
-      }
-      if (!current) {
-        return html`<p style=${{ padding: "12px" }}>
-          No worktrees yet, so there is no TODO list to show.
-        </p>`;
-      }
-    }
-
-    const todos = (list && list.todos) || [];
-    const done = list ? list.summary.complete : 0;
-    const total = list ? list.summary.complete + list.summary.incomplete : 0;
-
-    return html` ${
-        scope === "repo"
-          ? html`<select
-              aria-label="Repository"
-              value=${currentRepo}
-              disabled=${busy}
-              onChange=${(e) => setRepoChoice(e.target.value)}
-              style=${{ flex: "none" }}
-            >
-              ${repositories.map(
-                (one) =>
-                  html`<option key=${one.name} value=${one.name}>
-                    ${one.alias || one.name}
-                  </option>`,
-              )}
-            </select>`
-          : html`<select
-              aria-label="Worktree"
-              value=${String(currentAt)}
-              disabled=${busy}
-              onChange=${(e) => {
-                const next = worktrees[Number(e.target.value)];
-                setWorktreeChoice(
-                  next ? { repo: next.repo, name: next.name } : null,
-                );
-                setRepoChoice(next ? next.repo : null);
-              }}
-              style=${{ flex: "none" }}
-            >
-              ${worktrees.map(
-                (w, at) =>
-                  html`<option key=${w.path} value=${String(at)}>
-                    ${w.name}@${w.repo}
-                  </option>`,
-              )}
-            </select>`
-      }
-      <form
-        onSubmit=${addTodo}
-        style=${{ display: "flex", gap: "6px", flex: "none" }}
-      >
-        <input
-          ref=${(el) => {
-            draftInput.current = el;
-          }}
-          value=${draft}
-          placeholder="Add a task"
-          aria-label="New task"
-          disabled=${busy}
-          onInput=${(e) => setDraft(e.target.value)}
-          style=${{ flex: "1", minWidth: "0" }}
-        />
-        <button
-          class="button primary"
-          type="submit"
-          disabled=${busy || !draft.trim()}
-        >
-          ${busy ? html`<${Spinner} label="Saving the task" />` : "Add"}
-        </button>
-      </form>
-      <div
-        style=${{ flex: "1", minHeight: "0", overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}
-      >
-        ${error && html`<div class="error-box">${error}</div>`}
-        ${
-          loading &&
-          !list &&
-          !error &&
-          html`<${Loader} label="Reading TODOs" />`
-        }
-        ${
-          list &&
-          todos.length === 0 &&
-          html`<p class="muted">
-            No tasks in
-            ${scope === "repo" ? "this repository's list" : "this worktree's list"}.
-          </p>`
-        }
-        <ul
-          style=${{ display: "flex", flexDirection: "column", listStyle: "none", margin: 0, padding: 0 }}
-        >
-          ${todos.map((todo) => {
-            const removeKey = `${todo.id}\0${todo.title}`;
-            const armedRow = armed === removeKey;
-            return html`<li
-              key=${`${todo.id}`}
-              style=${{ borderTop: "1px solid var(--line)", paddingLeft: `${todo.depth * 14}px` }}
-            >
-              <div
-                style=${{ display: "flex", alignItems: "flex-start", gap: "4px" }}
-              >
-                <label
-                  style=${{ display: "flex", alignItems: "flex-start", gap: "8px", padding: "7px 0", minWidth: "0", flex: "1" }}
-                >
-                  <input
-                    type="checkbox"
-                    checked=${todo.complete}
-                    disabled=${busy}
-                    aria-label=${`${todo.complete ? "Done" : "Open"}: ${todo.title}`}
-                    onChange=${() => toggleTodo(todo)}
-                    style=${{ flex: "none", width: "15px", height: "15px", margin: "2px 0 0", padding: "0", accentColor: "var(--accent)" }}
-                  />
-                  <span
-                    style=${{
-                      minWidth: "0",
-                      overflowWrap: "anywhere",
-                      ...(todo.complete
-                        ? {
-                            color: "var(--muted)",
-                            textDecoration: "line-through",
-                          }
-                        : {}),
-                    }}
-                    >${todo.title}</span
-                  >
-                </label>
-                <button
-                  class="button small"
-                  type="button"
-                  disabled=${busy}
-                  title=${
-                    armedRow
-                      ? `Click again within 5s to remove ${todo.title}`
-                      : `Remove ${todo.title}`
-                  }
-                  aria-label=${
-                    armedRow
-                      ? `Confirm remove ${todo.title}`
-                      : `Remove ${todo.title}`
-                  }
-                  onClick=${() => removeTodo(todo)}
-                  style=${{
-                    ...iconButton(BUTTON_SIZE),
-                    // The armed button shows a word instead of a glyph, so it
-                    // grows to fit the word.
-                    width: armedRow ? "auto" : undefined,
-                    padding: armedRow ? "0 8px" : "0",
-                    marginTop: "3px",
-                    fontSize: "12px",
-                    fontWeight: armedRow ? "700" : "400",
-                    color: armedRow ? "var(--err)" : "var(--muted)",
-                  }}
-                >
-                  ${
-                    armedRow
-                      ? "Remove?"
-                      : html`<${Icon} path=${TRASH_PATH} size=${14} />`
-                  }
-                </button>
-              </div>
-            </li>`;
-          })}
-        </ul>
-      </div>
-      <div
-        style=${{
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          flex: "none",
-          borderTop: "1px solid var(--line)",
-          padding: "8px 0",
-        }}
-      >
-        <span class="small muted" aria-live="polite"
-          >${list ? `${done} of ${total} done` : ""}</span
-        >
-        <span
-          class="small muted mono"
-          title=${
-            scope === "repo"
-              ? "The list that every worktree of this repository shares"
-              : "This worktree's own list"
-          }
-          style=${{ marginLeft: "auto", flex: "none" }}
-          >TODO.md</span
-        >
-      </div>`;
-  }
-
-  /**
-   * The TODOs page: one toggle, and the view that it chooses below. The
-   * worktree's own list and the list that its repository shares come from one
-   * worktree; the overview reads every registered repository at once. A write
-   * locks the toggle with the list that it writes to, so a tap cannot land on a
-   * list that the answer is about to replace.
-   */
-  function TodoPanel() {
-    // The page opens on the overview, which reads every repository at once.
-    const [scope, setScope] = useState("overview");
-    // A write locks the list that it writes to, so a tap cannot land on a list
-    // that the answer is about to replace.
-    const [busy, setBusy] = useState(false);
-    // The worktree that the Worktree view reads, and the repository that the
-    // Repository view does. They live here, so that an alias of the overview
-    // opens that repository's list and a switch back keeps the choice.
-    const [worktreeChoice, setWorktreeChoice] = useState(null);
-    const [repoChoice, setRepoChoice] = useState(null);
-
+    // One tab of the view picker. The app's segmented row sets its own size, so
+    // the tab takes the page's size instead: a tab reads as a word of the page,
+    // not as a label beside it.
     const scopeButton = (id, label) =>
       html`<button
         type="button"
@@ -2528,6 +2576,7 @@ export default function setup(pocket) {
         aria-pressed=${scope === id}
         disabled=${busy}
         onClick=${() => setScope(id)}
+        style=${{ fontSize: "inherit" }}
       >
         ${label}
       </button>`;
@@ -2539,6 +2588,91 @@ export default function setup(pocket) {
       setScope("repo");
     };
 
+    // The list that the tabs read, named by the picker beside them: the
+    // worktree's, or the repository's and no worktree at all. The overview has
+    // none, and neither has a page whose list is still to come.
+    const picker = () => {
+      if (scope === "repo") {
+        if (repositories.length === 0) return null;
+        return html`<select
+          aria-label="Repository"
+          value=${currentRepo}
+          disabled=${busy}
+          onChange=${(e) => setRepoChoice(e.target.value)}
+          style=${{ flex: "1", minWidth: "10rem", width: "auto" }}
+        >
+          ${repositories.map(
+            (one) =>
+              html`<option key=${one.name} value=${one.name}>
+                ${one.alias || one.name}
+              </option>`,
+          )}
+        </select>`;
+      }
+      if (scope === "worktree" && worktrees.length > 0) {
+        return html`<select
+          aria-label="Worktree"
+          value=${String(currentAt)}
+          disabled=${busy}
+          onChange=${(e) => {
+            const next = worktrees[Number(e.target.value)];
+            setWorktreeChoice(
+              next ? { repo: next.repo, name: next.name } : null,
+            );
+            setRepoChoice(next ? next.repo : null);
+          }}
+          style=${{ flex: "1", minWidth: "10rem", width: "auto" }}
+        >
+          ${worktrees.map(
+            (w, at) =>
+              html`<option key=${w.path} value=${String(at)}>
+                ${w.name}@${w.repo}
+              </option>`,
+          )}
+        </select>`;
+      }
+      return null;
+    };
+
+    // The view that the tabs chose, once the list that it reads is known: the
+    // overview, the repository's list, or the worktree's list.
+    const view = () => {
+      if (scope === "overview") {
+        return html`<${RepositoryOverview} onOpen=${openRepository} />`;
+      }
+      if (scope === "repo") {
+        if (repos === null && reposError === null) {
+          return html`<${Loader} label="Reading repositories" />`;
+        }
+        if (repos === null) {
+          return html`<div class="error-box">${reposError}</div>`;
+        }
+        if (repositories.length === 0) {
+          return html`<p class="muted">No repositories are registered.</p>`;
+        }
+      } else {
+        if (listing === null && listingError === null) {
+          return html`<${Loader} label="Reading TODOs" />`;
+        }
+        if (listing === null) {
+          return html`<div class="error-box">${listingError}</div>`;
+        }
+        if (!current) {
+          return html`<p style=${{ padding: "12px" }}>
+            No worktrees yet, so there is no TODO list to show.
+          </p>`;
+        }
+      }
+      return html`<${TodoList}
+        scope=${scope}
+        busy=${busy}
+        setBusy=${setBusy}
+        current=${current}
+        currentKey=${currentKey}
+        currentRepo=${currentRepo}
+      />`;
+    };
+
     return html`<section
       style=${{
         display: "flex",
@@ -2546,32 +2680,22 @@ export default function setup(pocket) {
         gap: "10px",
         height: "100%",
         padding: "12px 12px 0",
-        fontSize: "13px",
+        // The size of the add field, so the items read at the size of the field
+        // that adds them, and the tabs read as words of the same page.
+        fontSize: "16px",
       }}
     >
       <div
-        class="segmented"
-        role="group"
-        aria-label="Which TODO view"
-        style=${{ flex: "none" }}
+        style=${{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", flex: "none" }}
       >
-        ${scopeButton("overview", "Overview")}
-        ${scopeButton("worktree", "Worktree")}
-        ${scopeButton("repo", "Repository")}
+        <div class="segmented" role="group" aria-label="Which TODO view">
+          ${scopeButton("overview", "Overview")}
+          ${scopeButton("worktree", "Worktree")}
+          ${scopeButton("repo", "Repository")}
+        </div>
+        ${picker()}
       </div>
-      ${
-        scope === "overview"
-          ? html`<${RepositoryOverview} onOpen=${openRepository} />`
-          : html`<${TodoList}
-              scope=${scope}
-              busy=${busy}
-              setBusy=${setBusy}
-              worktreeChoice=${worktreeChoice}
-              setWorktreeChoice=${setWorktreeChoice}
-              repoChoice=${repoChoice}
-              setRepoChoice=${setRepoChoice}
-            />`
-      }
+      ${view()}
     </section>`;
   }
 

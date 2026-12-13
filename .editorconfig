@@ -1,0 +1,7 @@
+# shfmt reads this file to format the shell scripts. The repository indents
+# with spaces, so the scripts keep two spaces instead of shfmt's default tabs.
+root = true
+
+[*]
+indent_style = space
+indent_size = 2
