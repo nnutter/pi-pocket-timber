@@ -2169,6 +2169,111 @@ const timberFetch = defineTool({
   },
 });
 
+// `timber repo grep --fetch` reaches the remote of every searched repository,
+// so it waits far longer than a search of the refs that are already there.
+const REPO_GREP_FETCH_TIMEOUT = 300_000;
+
+const timberRepoGrep = defineTool({
+  name: "timber_repo_grep",
+  description:
+    "Search file content in registered repositories at origin/HEAD with `timber repo grep`: one pattern per `-e`, over every repository or the ones named, and the paths to search.",
+  parameters: obj({
+    patterns: arr(str({ description: "Pattern to search for, as one `-e`" }), {
+      minItems: 1,
+      description: "Patterns to search for, one `-e` each",
+    }),
+    repos: opt(
+      arr(str(), { description: "Search only these registered repos" }),
+    ),
+    pathspecs: opt(arr(str(), { description: "Paths to search, after `--`" })),
+    ignoreCase: opt(bool({ description: "Match without regard to case (-i)" })),
+    extendedRegexp: opt(
+      bool({ description: "Use extended regular expressions (-E)" }),
+    ),
+    fixedStrings: opt(
+      bool({ description: "Treat patterns as literal strings (-F)" }),
+    ),
+    wordRegexp: opt(bool({ description: "Match whole words only (-w)" })),
+    invertMatch: opt(
+      bool({ description: "Select lines that do not match (-v)" }),
+    ),
+    filesWithMatches: opt(
+      bool({ description: "Print only paths with matches (-l)" }),
+    ),
+    lineNumber: opt(bool({ description: "Include line numbers (-n)" })),
+    which: opt(
+      bool({
+        description: "Print only the names of repositories with matches",
+      }),
+    ),
+    fetch: opt(bool({ description: "Fetch origin before searching" })),
+  }),
+  replay: "safe",
+  execute: async (args) => {
+    if (args.patterns.some((pattern) => pattern.trim() === "")) {
+      throw new Error(
+        "timber_repo_grep needs a pattern in every entry of patterns: one is empty.",
+      );
+    }
+    if (args.fixedStrings === true && args.extendedRegexp === true) {
+      throw new Error(
+        "Pass fixedStrings or extendedRegexp, not both: timber takes one pattern language.",
+      );
+    }
+    if (
+      args.which === true &&
+      (args.filesWithMatches === true || args.lineNumber === true)
+    ) {
+      throw new Error(
+        "which names the repositories alone, so it takes neither filesWithMatches nor lineNumber.",
+      );
+    }
+    const repos = args.repos ?? [];
+    for (const repo of repos) checkRepoName(repo);
+
+    const argv = ["repo", "grep"];
+    for (const pattern of args.patterns) argv.push("-e", pattern);
+    if (args.ignoreCase === true) argv.push("-i");
+    if (args.extendedRegexp === true) argv.push("-E");
+    if (args.fixedStrings === true) argv.push("-F");
+    if (args.wordRegexp === true) argv.push("-w");
+    if (args.invertMatch === true) argv.push("-v");
+    if (args.filesWithMatches === true) argv.push("-l");
+    if (args.lineNumber === true) argv.push("-n");
+    if (args.which === true) argv.push("--which");
+    for (const repo of repos) argv.push("--repo", repo);
+    if (args.fetch === true) argv.push("--fetch");
+    // Everything after `--` is a path, so a path that starts with `-` is not
+    // read as a flag.
+    argv.push("--");
+    for (const pathspec of args.pathspecs ?? []) argv.push(pathspec);
+
+    const result = await runTimber(
+      argv,
+      args.fetch === true ? REPO_GREP_FETCH_TIMEOUT : undefined,
+    );
+    if (result.code !== 0) {
+      throw new Error(
+        cliMessage(result, `timber repo grep failed (exit ${result.code})`),
+      );
+    }
+    const lines = result.stdout
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter((line) => line !== "");
+    const warning = result.stderr.trim() ? timberMessage(result.stderr) : "";
+    const body = lines.length > 0 ? lines.join("\n") : "No matches.";
+    return {
+      output: [
+        {
+          type: "text" as const,
+          text: warning ? `${body}\n${warning}` : body,
+        },
+      ],
+    };
+  },
+});
+
 // The rules for a session that works in a Timber worktree: it changes that
 // folder's files, and the work of other worktrees goes to linked sessions. Git
 // writes into the repository's folder, which is outside the worktree, so the
@@ -3345,6 +3450,7 @@ export default function createTimber(host: unknown, web: Web) {
       timberRepoRename,
       timberRepoRemove,
       timberFetch,
+      timberRepoGrep,
       timberStartSession,
     ],
   });
