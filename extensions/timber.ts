@@ -1593,18 +1593,33 @@ type TodoList = {
   todos: TodoItem[];
 };
 
-// The arguments that name one TODO list. The repository scope names the
-// repository alone, because its list belongs to the repository and not to any
-// one of its worktrees; the worktree scope names a worktree and asks for its
-// own list. `timber todo` resolves both the worktree and the file, so nothing
-// here guesses a path.
-function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
+// Which list or lists a `timber todo` command names: a worktree's own, the one
+// that its repository shares with every worktree of it, or both of them
+// together, which only a prune reads.
+type TodoSelectorScope = TodoScope | "both";
+
+// The positional selector that names one TODO list. The repository scope names
+// the repository alone, because its list belongs to the repository and not to
+// any one of its worktrees; the other scopes name a worktree, which `--both`
+// widens to the repository's list as well.
+function todoSelector(
+  repo: string,
+  name: string,
+  scope: TodoSelectorScope,
+): string {
   checkRepoName(repo);
-  if (scope === "worktree") {
-    checkBranchName(name, "worktree name");
-    return ["todo", `${name}@${repo}`, "--worktree"];
-  }
-  return ["todo", `@${repo}`];
+  if (scope === "repo") return `@${repo}`;
+  checkBranchName(name, "worktree name");
+  return `${name}@${repo}`;
+}
+
+// The arguments that name one TODO list. `timber todo` resolves both the
+// worktree and the file, so nothing here guesses a path.
+function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
+  const selector = todoSelector(repo, name, scope);
+  return scope === "worktree"
+    ? ["todo", selector, "--worktree"]
+    : ["todo", selector];
 }
 
 // What timber says when it fails: its error panel is several lines of padding
