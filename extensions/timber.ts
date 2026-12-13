@@ -183,10 +183,11 @@ async function runCmd(
 
 async function runTimber(
   args: string[],
+  timeoutMs = 60_000,
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   try {
     const result = await execFileAsync("timber", args, {
-      timeout: 60_000,
+      timeout: timeoutMs,
       maxBuffer: 10 * 1024 * 1024,
     });
     return {
