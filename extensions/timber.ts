@@ -396,56 +396,95 @@ function formatWorktree(w: Worktree): string {
   return `${w.name}@${w.repo} [${state}] up ${ahead} down ${behind}${todo}${review}${pr} :: ${w.path}`;
 }
 
-async function createWorktree(
-  repo: string,
+// What one `timber create` over several repositories did: the worktrees that
+// the listing after the command shows, the targets it does not show, and what
+// timber said, so that a caller can name a partial result instead of starting
+// the whole command again.
+type WorktreeCreation = {
+  created: Worktree[];
+  missing: string[];
+  detail: string;
+  warnings: string[];
+};
+
+// One worktree of the same name in each repository. `timber create` takes one
+// name for every target, so the command creates them together and one listing
+// after it says which ones exist.
+async function createWorktrees(
+  repos: string[],
   name: string,
   upstream: string,
-): Promise<{ worktree: Worktree; warnings: string[] }> {
-  checkRepoName(repo);
+): Promise<WorktreeCreation> {
+  for (const repo of repos) checkRepoName(repo);
   const branch = cleanName(name);
   const up = cleanName(upstream);
   if (branch) checkBranchName(branch, "branch name");
   if (up) checkBranchName(up, "upstream");
 
   const before = await readListing();
-  if (!before.repositories.includes(repo)) {
-    throw new Error(`Repository is not registered: ${repo}`);
-  }
-  if (
-    branch &&
-    before.worktrees.some((w) => w.repo === repo && w.name === branch)
-  ) {
-    throw new Error(`Worktree already exists: ${branch}@${repo}`);
+  for (const repo of repos) {
+    if (!before.repositories.includes(repo)) {
+      throw new Error(`Repository is not registered: ${repo}`);
+    }
+    if (
+      branch &&
+      before.worktrees.some((w) => w.repo === repo && w.name === branch)
+    ) {
+      throw new Error(`Worktree already exists: ${branch}@${repo}`);
+    }
   }
 
-  const target = branch ? `${branch}@${repo}` : `@${repo}`;
-  const argv = ["create", target];
+  const target = (repo: string) => (branch ? `${branch}@${repo}` : `@${repo}`);
+  const [first = "", ...rest] = repos;
+  const argv = ["create", target(first)];
+  for (const repo of rest) argv.push("--repo", repo);
   if (up) argv.push("--upstream", up);
   const result = await runTimber(argv);
-  // The prompt section's cached folders are older than this worktree, whatever
-  // the verification below finds.
+  // The prompt section's cached folders are older than these worktrees,
+  // whatever the verification below finds.
   forgetWorktreeLookup();
 
   const after = await readListing();
   const oldPaths = new Set(before.worktrees.map((w) => w.path));
-  const created = after.worktrees.filter(
-    (w) =>
-      w.repo === repo &&
-      !oldPaths.has(w.path) &&
-      (!branch || w.name === branch),
-  );
-  if (created.length !== 1 || created[0] === undefined) {
-    const detail = result.stderr.trim() || result.stdout.trim();
-    throw new Error(
-      `Creation not verified; refresh before retrying.${detail ? ` ${detail}` : ""}`,
+  const created: Worktree[] = [];
+  const missing: string[] = [];
+  for (const repo of repos) {
+    const added = after.worktrees.filter(
+      (w) =>
+        w.repo === repo &&
+        !oldPaths.has(w.path) &&
+        (!branch || w.name === branch),
     );
+    const worktree = added[0];
+    if (added.length === 1 && worktree !== undefined) created.push(worktree);
+    else missing.push(target(repo));
   }
   const warnings = [...after.warnings];
   if (result.code !== 0 || result.stderr.trim()) {
     const msg = result.stderr.trim() || `timber exited ${result.code}`;
     if (!msg.startsWith("created ")) warnings.push(msg);
   }
-  return { worktree: created[0], warnings };
+  return {
+    created,
+    missing,
+    detail: result.stderr.trim() || result.stdout.trim(),
+    warnings,
+  };
+}
+
+async function createWorktree(
+  repo: string,
+  name: string,
+  upstream: string,
+): Promise<{ worktree: Worktree; warnings: string[] }> {
+  const result = await createWorktrees([repo], name, upstream);
+  const worktree = result.created[0];
+  if (result.created.length !== 1 || worktree === undefined) {
+    throw new Error(
+      `Creation not verified; refresh before retrying.${result.detail ? ` ${result.detail}` : ""}`,
+    );
+  }
+  return { worktree, warnings: result.warnings };
 }
 
 async function addRepository(
