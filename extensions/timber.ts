@@ -1786,6 +1786,11 @@ type RepoSummary = {
   todo: { done: number; total: number };
 };
 
+// The answer of a prune from the page: the one list as timber reads it now, or
+// the counts of every repository's list with the prunes that failed.
+type TodoPruneAnswer =
+  TodoList | { repositories: RepoSummary[]; failures: string[] };
+
 // Every registered repository, in the order that timber lists them: by origin
 // alias. This is one `timber repo list --json` run, not one read per
 // repository, so a page of about 30 repositories costs one call.
@@ -3421,6 +3426,54 @@ export default function createTimber(host: unknown, web: Web) {
       return todoRouteError(error);
     }
   });
+
+  // POST todo-prune: remove the completed items of one list and answer with
+  // that list as timber reads it now, or of every repository's list and answer
+  // with the counts of each one. A repository that fails keeps its items; the
+  // others are pruned anyway, and the answer names the failures.
+  web.route(
+    "POST",
+    "todo-prune",
+    async ({ body }): Promise<TodoPruneAnswer> => {
+      const scope = body["scope"] ?? "worktree";
+      if (scope === "all") {
+        let summaries: RepoSummary[];
+        try {
+          summaries = await readRepoSummaries();
+        } catch (error) {
+          return todoRouteError(error);
+        }
+        const failures: string[] = [];
+        for (const summary of summaries) {
+          try {
+            await pruneTodoList(summary.name, "", "repo", false);
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : "prune failed";
+            failures.push(`${summary.name}: ${message}`);
+          }
+        }
+        // The counts of every list changed, so the page reads them again
+        // rather than count what the prunes said they removed.
+        let repositories: RepoSummary[];
+        try {
+          repositories = await readRepoSummaries();
+        } catch (error) {
+          return todoRouteError(error);
+        }
+        return { repositories, failures };
+      }
+      try {
+        const repo = textField(body, "repo");
+        const name = textField(body, "name");
+        const list = todoScopeOf(scope);
+        await pruneTodoList(repo, name, list, false);
+        return await readTodoList(repo, name, list);
+      } catch (error) {
+        return todoRouteError(error);
+      }
+    },
+  );
 
   web.route(
     "POST",
