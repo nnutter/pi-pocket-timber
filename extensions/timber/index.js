@@ -27,6 +27,10 @@ export default function setup(pocket) {
   const PENCIL_PATH =
     "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4";
 
+  /** The sparkles path of a prune button, in a 16x16 viewBox. */
+  const SPARKLES_PATH =
+    "M9.6 2.279a.426.426 0 0 1 .8 0l.407 1.112a6.386 6.386 0 0 0 3.802 3.802l1.112.407a.426.426 0 0 1 0 .8l-1.112.407a6.386 6.386 0 0 0-3.802 3.802l-.407 1.112a.426.426 0 0 1-.8 0l-.407-1.112a6.386 6.386 0 0 0-3.802-3.802L4.279 8.4a.426.426 0 0 1 0-.8l1.112-.407a6.386 6.386 0 0 0 3.802-3.802L9.6 2.279Zm-4.267 8.837a.178.178 0 0 1 .334 0l.169.464a2.662 2.662 0 0 0 1.584 1.584l.464.169a.178.178 0 0 1 0 .334l-.464.169a2.662 2.662 0 0 0-1.584 1.584l-.169.464a.178.178 0 0 1-.334 0l-.169-.464a2.662 2.662 0 0 0-1.584-1.584l-.464-.169a.178.178 0 0 1 0-.334l.464-.169a2.662 2.662 0 0 0 1.584-1.584l.169-.464ZM2.8.14a.213.213 0 0 1 .4 0l.203.556a3.2 3.2 0 0 0 1.901 1.901l.556.203a.213.213 0 0 1 0 .4l-.556.203a3.2 3.2 0 0 0-1.901 1.901L3.2 5.86a.213.213 0 0 1-.4 0l-.203-.556A3.2 3.2 0 0 0 .696 3.403L.14 3.2a.213.213 0 0 1 0-.4l.556-.203A3.2 3.2 0 0 0 2.597.696L2.8.14Z";
+
   /** The paths of the merge glyph: a merge button, and an open PR's button. */
   const MERGE_ICON_PATHS = [
     "M15 13.25a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm-12.5 6a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0Zm0-14.5a3.25 3.25 0 1 1 6.5 0 3.25 3.25 0 0 1-6.5 0ZM5.75 6.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 6.5Zm0 14.5a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 5.75 21Zm12.5-6a1.75 1.75 0 1 0-.001-3.501A1.75 1.75 0 0 0 18.25 15Z",
@@ -45,6 +49,19 @@ export default function setup(pocket) {
       style=${{ flexShrink: 0 }}
     >
       ${MERGE_ICON_PATHS.map((d) => html`<path d=${d} />`)}
+    </svg>`;
+
+  /** The sparkles glyph at `size` pixels, in the foreground color. */
+  const sparklesIcon = (size) =>
+    html`<svg
+      width=${size}
+      height=${size}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+      style=${{ flexShrink: 0 }}
+    >
+      <path d=${SPARKLES_PATH} />
     </svg>`;
 
   // The status items in a worktree row: the counts of its TODOs and of its
@@ -2083,6 +2100,8 @@ export default function setup(pocket) {
     // one being edited holds the text of its field.
     const [draft, setDraft] = useState("");
     const [armed, setArmed] = useState(null);
+    // Whether the footer's prune waits for its second tap.
+    const [pruneArmed, setPruneArmed] = useState(false);
     const [editing, setEditing] = useState(null);
     const [editText, setEditText] = useState("");
     // Reading again after a write: the file is the truth, so every change
@@ -2091,6 +2110,7 @@ export default function setup(pocket) {
     const readRun = useRef(0);
     const draftInput = useRef(null);
     const armedTimer = useRef(null);
+    const pruneTimer = useRef(null);
     const editInput = useRef(null);
     // Set by the first save of an edit, so the field's blur after Enter, or a
     // second tap, does not write the same text twice.
@@ -2143,9 +2163,18 @@ export default function setup(pocket) {
     useEffect(
       () => () => {
         if (armedTimer.current) clearTimeout(armedTimer.current);
+        if (pruneTimer.current) clearTimeout(pruneTimer.current);
       },
       [],
     );
+
+    // A prune is armed for one list: another list is another file, so the
+    // arming does not carry over to it.
+    useEffect(() => {
+      setPruneArmed(false);
+      if (pruneTimer.current) clearTimeout(pruneTimer.current);
+      pruneTimer.current = null;
+    }, [listAt]);
 
     // The field of the item being edited takes the focus with the caret after
     // its last character, so a tap on the pencil types at the end of the task.
@@ -2252,6 +2281,29 @@ export default function setup(pocket) {
     const todos = (list && list.todos) || [];
     const done = list ? list.summary.complete : 0;
     const total = list ? list.summary.complete + list.summary.incomplete : 0;
+
+    // A prune takes two taps, as a removal does: the first arms it, and the
+    // second within 5 s removes every completed item. timber keeps an item that
+    // still has open children, so the words say so before the first tap.
+    const pruneDone = () => {
+      if (busy || editing !== null) return;
+      if (!pruneArmed) {
+        setPruneArmed(true);
+        if (pruneTimer.current) clearTimeout(pruneTimer.current);
+        pruneTimer.current = setTimeout(() => setPruneArmed(false), 5000);
+        return;
+      }
+      setPruneArmed(false);
+      if (pruneTimer.current) clearTimeout(pruneTimer.current);
+      void write("todo-prune", {});
+    };
+
+    // What the button does, in its tooltip and in the words that a screen
+    // reader says: a prune removes completed items and keeps items that still
+    // have open children.
+    const pruneTitle = pruneArmed
+      ? "Click again within 5s to remove the completed items; items with open children stay"
+      : "Remove the completed items of this list; items with open children stay";
 
     return html`<form
         onSubmit=${addTodo}
@@ -2441,6 +2493,32 @@ export default function setup(pocket) {
           style=${{ marginLeft: "auto", flex: "none" }}
           >TODO.md</span
         >
+        ${
+          list &&
+          done > 0 &&
+          html`<button
+            class="button small"
+            type="button"
+            disabled=${busy || editing !== null}
+            title=${pruneTitle}
+            aria-label=${pruneTitle}
+            onClick=${pruneDone}
+            style=${
+              pruneArmed
+                ? {
+                    ...iconButton(BUTTON_SIZE),
+                    width: "auto",
+                    padding: "0 8px",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    color: "var(--err)",
+                  }
+                : { ...iconButton(BUTTON_SIZE), color: "inherit" }
+            }
+          >
+            ${pruneArmed ? "Prune done?" : sparklesIcon(16)}
+          </button>`
+        }
       </div>`;
   }
 
@@ -2638,7 +2716,11 @@ export default function setup(pocket) {
     // overview, the repository's list, or the worktree's list.
     const view = () => {
       if (scope === "overview") {
-        return html`<${RepositoryOverview} onOpen=${openRepository} />`;
+        return html`<${RepositoryOverview}
+          onOpen=${openRepository}
+          busy=${busy}
+          setBusy=${setBusy}
+        />`;
       }
       if (scope === "repo") {
         if (repos === null && reposError === null) {
@@ -2705,9 +2787,21 @@ export default function setup(pocket) {
    * repositories with open tasks come first, and each group keeps the order
    * that `timber repo list --json` reports, so the work left is in view.
    */
-  function RepositoryOverview({ onOpen }) {
+  function RepositoryOverview({ onOpen, busy, setBusy }) {
     const [rows, setRows] = useState(null);
     const [error, setError] = useState(null);
+    // Whether the footer's prune of every list waits for its second tap, and
+    // whether it runs now.
+    const [pruneArmed, setPruneArmed] = useState(false);
+    const [pruning, setPruning] = useState(false);
+    const pruneTimer = useRef(null);
+
+    useEffect(
+      () => () => {
+        if (pruneTimer.current) clearTimeout(pruneTimer.current);
+      },
+      [],
+    );
 
     useEffect(() => {
       let alive = true;
@@ -2748,6 +2842,55 @@ export default function setup(pocket) {
         total: typeof todo.total === "number" ? todo.total : 0,
       };
     };
+
+    // A prune of every list takes two taps, as one list's prune does: the first
+    // arms it for 5 s, and the second removes the completed items of every
+    // repository's list. The tabs are locked while it runs, because every
+    // answer replaces one of the lists that they lead to.
+    const pruneAll = async () => {
+      if (pruning || busy) return;
+      if (!pruneArmed) {
+        setPruneArmed(true);
+        if (pruneTimer.current) clearTimeout(pruneTimer.current);
+        pruneTimer.current = setTimeout(() => setPruneArmed(false), 5000);
+        return;
+      }
+      setPruneArmed(false);
+      if (pruneTimer.current) clearTimeout(pruneTimer.current);
+      setPruning(true);
+      if (setBusy) setBusy(true);
+      try {
+        const answer = await pocket.api(
+          "todo-prune",
+          { scope: "all" },
+          { method: "POST" },
+        );
+        if (answer && Array.isArray(answer.repositories)) {
+          setRows(answer.repositories);
+        }
+        // A repository that kept its items names itself here, so that the work
+        // left in it is not mistaken for a list that the prune emptied.
+        const failures =
+          answer && Array.isArray(answer.failures) ? answer.failures : [];
+        setError(
+          failures.length > 0
+            ? `Kept their completed items: ${failures.join("; ")}`
+            : null,
+        );
+      } catch (failure) {
+        setError(failure && failure.message ? failure.message : "Prune failed");
+      } finally {
+        setPruning(false);
+        if (setBusy) setBusy(false);
+      }
+    };
+
+    // What the button does, in its tooltip and in the words that a screen
+    // reader says: a prune removes completed items and keeps items that still
+    // have open children.
+    const pruneTitle = pruneArmed
+      ? "Click again within 5s to remove the completed items of every repository's list; items with open children stay"
+      : "Remove the completed items of every repository's list; items with open children stay";
 
     if (rows === null && error === null) {
       return html`<${Loader} label="Reading repositories" />`;
@@ -2804,6 +2947,7 @@ export default function setup(pocket) {
             const label = name
               ? html`<button
                   type="button"
+                  disabled=${pruning || busy}
                   onClick=${() => onOpen(name)}
                   style=${{
                     minWidth: "0",
@@ -2815,7 +2959,8 @@ export default function setup(pocket) {
                     font: "inherit",
                     textAlign: "left",
                     overflowWrap: "anywhere",
-                    cursor: "pointer",
+                    cursor: pruning || busy ? "default" : "pointer",
+                    opacity: pruning || busy ? "0.5" : undefined,
                   }}
                 >
                   ${alias}
@@ -2862,6 +3007,31 @@ export default function setup(pocket) {
           style=${{ marginLeft: "auto", flex: "none" }}
           >${rows.length} repositories</span
         >
+        ${
+          totals.done > 0 &&
+          html`<button
+            class="button small"
+            type="button"
+            disabled=${pruning || busy}
+            title=${pruneTitle}
+            aria-label=${pruneTitle}
+            onClick=${pruneAll}
+            style=${
+              pruneArmed
+                ? {
+                    ...iconButton(BUTTON_SIZE),
+                    width: "auto",
+                    padding: "0 8px",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    color: "var(--err)",
+                  }
+                : { ...iconButton(BUTTON_SIZE), color: "inherit" }
+            }
+          >
+            ${pruneArmed ? "Prune all?" : sparklesIcon(16)}
+          </button>`
+        }
       </div>
     `;
   }

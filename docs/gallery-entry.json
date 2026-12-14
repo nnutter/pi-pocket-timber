@@ -7,22 +7,22 @@
     "name": "Nathan Nutter",
     "github": "nnutter"
   },
-  "version": "1.7.0",
+  "version": "1.8.0",
   "source": {
     "repo": "nnutter/pi-pocket-timber",
-    "commit": "862268650f8368a36bf1836f4e6a13c3a1c32f47",
+    "commit": "35a4666654ae701c6084ed0eb539d96259cb7706",
     "path": "extensions"
   },
   "files": [
     {
       "name": "timber.ts",
-      "sha256": "487273b6cd62872b72f284ab5e6ea487eb4788a6d278fe6edde13876961bf548",
-      "size": 112863
+      "sha256": "4c6531f3b7eb06cc9be3a8c50a56336d72476ce9c855bec4bc9ec20d2f23cfda",
+      "size": 128690
     },
     {
       "name": "timber/index.js",
-      "sha256": "fa5eaa0467786daca64190173771bc6b140995c4492a48da4c8694b52dca23a9",
-      "size": 118000
+      "sha256": "53a35dd0502f80688944ecccb619a646675f5de123c3aa3cd7b7b8c03cd8fc77",
+      "size": 130900
     }
   ],
   "pocketApi": 2,
@@ -39,6 +39,8 @@
       "timber_repo_rename",
       "timber_repo_remove",
       "timber_fetch",
+      "timber_repo_grep",
+      "timber_todo_prune",
       "timber_start_session"
     ],
     "readOnlyTools": [],
@@ -64,7 +66,9 @@
       "POST remove",
       "POST todo-add",
       "POST todo-toggle",
+      "POST todo-edit",
       "POST todo-remove",
+      "POST todo-prune",
       "POST pr-draft/:source"
     ],
     "client": "owner",

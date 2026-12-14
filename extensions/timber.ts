@@ -1,6 +1,6 @@
 /**
  * Timber worktrees and TODOs: list, create, open sessions in, and safely remove managed Git worktrees, read and edit the TODO list of a worktree or of its repository, read and merge the pull requests of a worktree's stack, open a worktree's pull request, and read the AI subscription usage that `timber quotas` reports, from pages, from panels on a wide screen, and from Pi's tools, which a session in a worktree is told to use for worktrees and their pull requests.
- * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, the counts of every repository's TODO list that `timber repo list --json` reports, the AI subscription usage of every signed-in plan from `timber quotas --json`, and a linked session that Pi starts in a worktree's folder.
+ * Wraps the `timber` CLI on the server (with `gh` to read and merge pull requests, and `gh stack` to merge a stack up to a chosen PR): listing, creation, safe removal, registration, rename, and removal of bare repositories, periodic fetching so merged branches show as Merged, a fresh read of the row an action changed, open-or-create PR per worktree (pushing the branch to `origin/<branch>` first when GitHub lacks it), the pull requests of a worktree's stack, the TODO files that `timber todo --path` and `--worktree` resolve, the completed TODO items that `timber todo prune` removes from them, the counts of every repository's TODO list that `timber repo list --json` reports, the search that `timber repo grep` runs in the registered repositories at `origin/HEAD`, the AI subscription usage of every signed-in plan from `timber quotas --json`, and a linked session that Pi starts in a worktree's folder.
  */
 import { execFile as execFileCb, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +11,15 @@ import {
   defineTool,
   section,
 } from "@earendil-works/pi-durable";
-import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import {
+  arr,
+  bool,
+  lit,
+  obj,
+  opt,
+  str,
+  union,
+} from "@earendil-works/pi-schema";
 import type { LinkedSessions, Web } from "./_pocket.d.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -183,10 +191,11 @@ async function runCmd(
 
 async function runTimber(
   args: string[],
+  timeoutMs = 60_000,
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   try {
     const result = await execFileAsync("timber", args, {
-      timeout: 60_000,
+      timeout: timeoutMs,
       maxBuffer: 10 * 1024 * 1024,
     });
     return {
@@ -395,56 +404,102 @@ function formatWorktree(w: Worktree): string {
   return `${w.name}@${w.repo} [${state}] up ${ahead} down ${behind}${todo}${review}${pr} :: ${w.path}`;
 }
 
-async function createWorktree(
-  repo: string,
+// What one `timber create` over several repositories did: the worktrees that
+// the listing after the command shows, the targets it does not show, and what
+// timber said, so that a caller can name a partial result instead of starting
+// the whole command again.
+type WorktreeCreation = {
+  created: Worktree[];
+  missing: string[];
+  detail: string;
+  warnings: string[];
+};
+
+// A create that fills several repositories makes a worktree in each one, so it
+// waits longer than a read of one repository does.
+const CREATE_SEVERAL_TIMEOUT = 180_000;
+
+// One worktree of the same name in each repository. `timber create` takes one
+// name for every target, so the command creates them together and one listing
+// after it says which ones exist.
+async function createWorktrees(
+  repos: string[],
   name: string,
   upstream: string,
-): Promise<{ worktree: Worktree; warnings: string[] }> {
-  checkRepoName(repo);
+): Promise<WorktreeCreation> {
+  for (const repo of repos) checkRepoName(repo);
   const branch = cleanName(name);
   const up = cleanName(upstream);
   if (branch) checkBranchName(branch, "branch name");
   if (up) checkBranchName(up, "upstream");
 
   const before = await readListing();
-  if (!before.repositories.includes(repo)) {
-    throw new Error(`Repository is not registered: ${repo}`);
-  }
-  if (
-    branch &&
-    before.worktrees.some((w) => w.repo === repo && w.name === branch)
-  ) {
-    throw new Error(`Worktree already exists: ${branch}@${repo}`);
+  for (const repo of repos) {
+    if (!before.repositories.includes(repo)) {
+      throw new Error(`Repository is not registered: ${repo}`);
+    }
+    if (
+      branch &&
+      before.worktrees.some((w) => w.repo === repo && w.name === branch)
+    ) {
+      throw new Error(`Worktree already exists: ${branch}@${repo}`);
+    }
   }
 
-  const target = branch ? `${branch}@${repo}` : `@${repo}`;
-  const argv = ["create", target];
+  const target = (repo: string) => (branch ? `${branch}@${repo}` : `@${repo}`);
+  const [first = "", ...rest] = repos;
+  const argv = ["create", target(first)];
+  for (const repo of rest) argv.push("--repo", repo);
   if (up) argv.push("--upstream", up);
-  const result = await runTimber(argv);
-  // The prompt section's cached folders are older than this worktree, whatever
-  // the verification below finds.
+  const result = await runTimber(
+    argv,
+    repos.length > 1 ? CREATE_SEVERAL_TIMEOUT : undefined,
+  );
+  // The prompt section's cached folders are older than these worktrees,
+  // whatever the verification below finds.
   forgetWorktreeLookup();
 
   const after = await readListing();
   const oldPaths = new Set(before.worktrees.map((w) => w.path));
-  const created = after.worktrees.filter(
-    (w) =>
-      w.repo === repo &&
-      !oldPaths.has(w.path) &&
-      (!branch || w.name === branch),
-  );
-  if (created.length !== 1 || created[0] === undefined) {
-    const detail = result.stderr.trim() || result.stdout.trim();
-    throw new Error(
-      `Creation not verified; refresh before retrying.${detail ? ` ${detail}` : ""}`,
+  const created: Worktree[] = [];
+  const missing: string[] = [];
+  for (const repo of repos) {
+    const added = after.worktrees.filter(
+      (w) =>
+        w.repo === repo &&
+        !oldPaths.has(w.path) &&
+        (!branch || w.name === branch),
     );
+    const worktree = added[0];
+    if (added.length === 1 && worktree !== undefined) created.push(worktree);
+    else missing.push(target(repo));
   }
   const warnings = [...after.warnings];
   if (result.code !== 0 || result.stderr.trim()) {
     const msg = result.stderr.trim() || `timber exited ${result.code}`;
     if (!msg.startsWith("created ")) warnings.push(msg);
   }
-  return { worktree: created[0], warnings };
+  return {
+    created,
+    missing,
+    detail: result.stderr.trim() || result.stdout.trim(),
+    warnings,
+  };
+}
+
+async function createWorktree(
+  repo: string,
+  name: string,
+  upstream: string,
+): Promise<{ worktree: Worktree; warnings: string[] }> {
+  const result = await createWorktrees([repo], name, upstream);
+  const worktree = result.created[0];
+  if (result.created.length !== 1 || worktree === undefined) {
+    throw new Error(
+      `Creation not verified; refresh before retrying.${result.detail ? ` ${result.detail}` : ""}`,
+    );
+  }
+  return { worktree, warnings: result.warnings };
 }
 
 async function addRepository(
@@ -1593,18 +1648,33 @@ type TodoList = {
   todos: TodoItem[];
 };
 
-// The arguments that name one TODO list. The repository scope names the
-// repository alone, because its list belongs to the repository and not to any
-// one of its worktrees; the worktree scope names a worktree and asks for its
-// own list. `timber todo` resolves both the worktree and the file, so nothing
-// here guesses a path.
-function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
+// Which list or lists a `timber todo` command names: a worktree's own, the one
+// that its repository shares with every worktree of it, or both of them
+// together, which only a prune reads.
+type TodoSelectorScope = TodoScope | "both";
+
+// The positional selector that names one TODO list. The repository scope names
+// the repository alone, because its list belongs to the repository and not to
+// any one of its worktrees; the other scopes name a worktree, which `--both`
+// widens to the repository's list as well.
+function todoSelector(
+  repo: string,
+  name: string,
+  scope: TodoSelectorScope,
+): string {
   checkRepoName(repo);
-  if (scope === "worktree") {
-    checkBranchName(name, "worktree name");
-    return ["todo", `${name}@${repo}`, "--worktree"];
-  }
-  return ["todo", `@${repo}`];
+  if (scope === "repo") return `@${repo}`;
+  checkBranchName(name, "worktree name");
+  return `${name}@${repo}`;
+}
+
+// The arguments that name one TODO list. `timber todo` resolves both the
+// worktree and the file, so nothing here guesses a path.
+function todoArgs(repo: string, name: string, scope: TodoScope): string[] {
+  const selector = todoSelector(repo, name, scope);
+  return scope === "worktree"
+    ? ["todo", selector, "--worktree"]
+    : ["todo", selector];
 }
 
 // What timber says when it fails: its error panel is several lines of padding
@@ -1630,6 +1700,28 @@ function todoFailure(
   fallback: string,
 ): Error {
   return new Error(cliMessage(result, fallback));
+}
+
+// Remove the completed items of one TODO list, or of both of them, and keep the
+// items that still have open children. timber reports what it removed on
+// stderr, and a dry run reports what it would remove. The selector names the
+// same list that a read names, so a prune and a read cannot disagree about
+// which file they mean.
+async function pruneTodoList(
+  repo: string,
+  name: string,
+  scope: TodoSelectorScope,
+  dryRun: boolean,
+): Promise<string> {
+  const argv = ["todo", "prune", todoSelector(repo, name, scope)];
+  if (scope === "worktree") argv.push("--worktree");
+  if (scope === "both") argv.push("--both");
+  if (dryRun) argv.push("--dry-run");
+  const result = await runTimber(argv);
+  if (result.code !== 0) {
+    throw todoFailure(result, `timber todo prune failed (exit ${result.code})`);
+  }
+  return result.stderr.trim();
 }
 
 // The `timber todo --json` document, with each item's depth resolved from the
@@ -1693,6 +1785,11 @@ type RepoSummary = {
   origin: string;
   todo: { done: number; total: number };
 };
+
+// The answer of a prune from the page: the one list as timber reads it now, or
+// the counts of every repository's list with the prunes that failed.
+type TodoPruneAnswer =
+  TodoList | { repositories: RepoSummary[]; failures: string[] };
 
 // Every registered repository, in the order that timber lists them: by origin
 // alias. This is one `timber repo list --json` run, not one read per
@@ -1925,29 +2022,60 @@ const timberList = defineTool({
 const timberCreate = defineTool({
   name: "timber_create",
   description:
-    "Create a Timber worktree in a registered repo. Leave name empty to let Timber choose.",
+    "Create a Timber worktree in a registered repo, or one worktree of the same name in each of several repos. Leave name empty to let Timber choose; a name is required for several repos.",
   parameters: obj({
     repo: str({ description: "Registered repo, e.g. nnutter/timber" }),
+    repos: opt(
+      arr(str(), {
+        description:
+          "More registered repos, for one worktree of the same name in each",
+      }),
+    ),
     name: opt(str({ description: "Branch/worktree name (optional)" })),
     upstream: opt(str({ description: "Upstream branch (optional)" })),
   }),
   execute: async (args) => {
-    const created = await createWorktree(
-      args.repo,
+    // The same worktree in each target: the named repo first, then the rest in
+    // the order given, once each.
+    const targets = [...new Set([args.repo, ...(args.repos ?? [])])];
+    for (const repo of targets) checkRepoName(repo);
+    if (targets.length > 1 && (args.name ?? "").trim() === "") {
+      throw new Error(
+        `timber_create needs a name for ${targets.length} repositories: the worktree takes the same name in each.`,
+      );
+    }
+    const created = await createWorktrees(
+      targets,
       args.name ?? "",
       args.upstream ?? "",
     );
-    // The row exists now, and its push and PR state with it, so its button can
-    // say what it can do: a row with no cached read offers to remove the
+    // Each new row exists now, and its push and PR state with it, so its button
+    // can say what it can do: a row with no cached read offers to remove the
     // worktree that the person has just made.
-    await warmRow(created.worktree.repo, created.worktree.name);
+    for (const worktree of created.created) {
+      await warmRow(worktree.repo, worktree.name);
+    }
+    if (created.created.length === 0) {
+      throw new Error(
+        `No worktree was created for ${created.missing.join(", ")}.${created.detail ? ` ${created.detail}` : ""} Refresh before you try again.`,
+      );
+    }
+    const lines = created.created.map(formatWorktree);
+    // A command that made some of them and not the rest names both, so that the
+    // person sees which folders are there without making the others again.
+    const head =
+      lines.length === 1
+        ? `Created ${lines[0]}`
+        : `Created ${lines.length} worktrees:\n${lines.join("\n")}`;
+    const tail =
+      created.missing.length > 0
+        ? `\nNot created: ${created.missing.join(", ")}.${created.detail ? ` ${created.detail}` : ""} Refresh before you make those again.`
+        : "";
+    const notes = created.warnings.length
+      ? `\nwarnings: ${created.warnings.join("\n")}`
+      : "";
     return {
-      output: [
-        {
-          type: "text" as const,
-          text: `Created ${formatWorktree(created.worktree)}${created.warnings.length ? `\nwarnings: ${created.warnings.join("\n")}` : ""}`,
-        },
-      ],
+      output: [{ type: "text" as const, text: `${head}${tail}${notes}` }],
     };
   },
 });
@@ -2068,6 +2196,111 @@ const timberFetch = defineTool({
   },
 });
 
+// `timber repo grep --fetch` reaches the remote of every searched repository,
+// so it waits far longer than a search of the refs that are already there.
+const REPO_GREP_FETCH_TIMEOUT = 300_000;
+
+const timberRepoGrep = defineTool({
+  name: "timber_repo_grep",
+  description:
+    "Search file content in registered repositories at origin/HEAD with `timber repo grep`: one pattern per `-e`, over every repository or the ones named, and the paths to search.",
+  parameters: obj({
+    patterns: arr(str({ description: "Pattern to search for, as one `-e`" }), {
+      minItems: 1,
+      description: "Patterns to search for, one `-e` each",
+    }),
+    repos: opt(
+      arr(str(), { description: "Search only these registered repos" }),
+    ),
+    pathspecs: opt(arr(str(), { description: "Paths to search, after `--`" })),
+    ignoreCase: opt(bool({ description: "Match without regard to case (-i)" })),
+    extendedRegexp: opt(
+      bool({ description: "Use extended regular expressions (-E)" }),
+    ),
+    fixedStrings: opt(
+      bool({ description: "Treat patterns as literal strings (-F)" }),
+    ),
+    wordRegexp: opt(bool({ description: "Match whole words only (-w)" })),
+    invertMatch: opt(
+      bool({ description: "Select lines that do not match (-v)" }),
+    ),
+    filesWithMatches: opt(
+      bool({ description: "Print only paths with matches (-l)" }),
+    ),
+    lineNumber: opt(bool({ description: "Include line numbers (-n)" })),
+    which: opt(
+      bool({
+        description: "Print only the names of repositories with matches",
+      }),
+    ),
+    fetch: opt(bool({ description: "Fetch origin before searching" })),
+  }),
+  replay: "safe",
+  execute: async (args) => {
+    if (args.patterns.some((pattern) => pattern.trim() === "")) {
+      throw new Error(
+        "timber_repo_grep needs a pattern in every entry of patterns: one is empty.",
+      );
+    }
+    if (args.fixedStrings === true && args.extendedRegexp === true) {
+      throw new Error(
+        "Pass fixedStrings or extendedRegexp, not both: timber takes one pattern language.",
+      );
+    }
+    if (
+      args.which === true &&
+      (args.filesWithMatches === true || args.lineNumber === true)
+    ) {
+      throw new Error(
+        "which names the repositories alone, so it takes neither filesWithMatches nor lineNumber.",
+      );
+    }
+    const repos = args.repos ?? [];
+    for (const repo of repos) checkRepoName(repo);
+
+    const argv = ["repo", "grep"];
+    for (const pattern of args.patterns) argv.push("-e", pattern);
+    if (args.ignoreCase === true) argv.push("-i");
+    if (args.extendedRegexp === true) argv.push("-E");
+    if (args.fixedStrings === true) argv.push("-F");
+    if (args.wordRegexp === true) argv.push("-w");
+    if (args.invertMatch === true) argv.push("-v");
+    if (args.filesWithMatches === true) argv.push("-l");
+    if (args.lineNumber === true) argv.push("-n");
+    if (args.which === true) argv.push("--which");
+    for (const repo of repos) argv.push("--repo", repo);
+    if (args.fetch === true) argv.push("--fetch");
+    // Everything after `--` is a path, so a path that starts with `-` is not
+    // read as a flag.
+    argv.push("--");
+    for (const pathspec of args.pathspecs ?? []) argv.push(pathspec);
+
+    const result = await runTimber(
+      argv,
+      args.fetch === true ? REPO_GREP_FETCH_TIMEOUT : undefined,
+    );
+    if (result.code !== 0) {
+      throw new Error(
+        cliMessage(result, `timber repo grep failed (exit ${result.code})`),
+      );
+    }
+    const lines = result.stdout
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter((line) => line !== "");
+    const warning = result.stderr.trim() ? timberMessage(result.stderr) : "";
+    const body = lines.length > 0 ? lines.join("\n") : "No matches.";
+    return {
+      output: [
+        {
+          type: "text" as const,
+          text: warning ? `${body}\n${warning}` : body,
+        },
+      ],
+    };
+  },
+});
+
 // The rules for a session that works in a Timber worktree: it changes that
 // folder's files, and the work of other worktrees goes to linked sessions. Git
 // writes into the repository's folder, which is outside the worktree, so the
@@ -2076,7 +2309,7 @@ function worktreeRules(worktree: Worktree): string {
   return [
     `This session works in the Timber worktree \`${worktree.name}@${worktree.repo}\` at \`${worktree.path}\`. Change files only in this folder. Do not read, edit, or commit in another worktree, in another checkout of the repository, or in a scratch folder such as \`/tmp\`. Git keeps the repository's data outside this folder, and this worktree's \`.git\` file points to it: a \`git\` command writes there, and that is part of working here.`,
     "Ask the person to approve a new worktree before you make one with `timber_create`, and again before you start work in it.",
-    "Use the `timber_*` tools to manage worktrees and their pull requests (`timber_list`, `timber_create`, `timber_remove`, `timber_start_session`, `timber_pr_create`). Do not run `git worktree add`. Do not run `gh pr create`: `timber_pr_create` opens a worktree's pull request, and `gh` reads and merges pull requests here.",
+    "Use the `timber_*` tools to manage worktrees and their pull requests, and their TODO lists (`timber_list`, `timber_create`, `timber_remove`, `timber_start_session`, `timber_pr_create`, `timber_todo_prune`). Do not run `git worktree add`. Do not run `gh pr create`: `timber_pr_create` opens a worktree's pull request, and `gh` reads and merges pull requests here.",
     "When the work must change more than one worktree or repository, start a linked session in each of them with `timber_start_session`. Start one in this worktree too for the work that belongs here, then coordinate the linked sessions and leave their edits to them. A linked session does not start linked sessions: do the work in it.",
   ].join("\n");
 }
@@ -2262,6 +2495,91 @@ export default function createTimber(host: unknown, web: Web) {
           {
             type: "text" as const,
             text: `Bumped ${worktree.name}@${worktree.repo} to ${tag} and pushed it to origin.${releaseNote}`,
+          },
+        ],
+      };
+    },
+  });
+
+  // The completed items of a TODO list, removed. timber keeps an item that still
+  // has open children, so a prune cannot leave a parent's children without the
+  // parent. The lists are the ones that the TODOs page reads, which the
+  // selector names the same way, and the command reports what it removed.
+  const timberTodoPrune = defineTool({
+    name: "timber_todo_prune",
+    description:
+      "Remove the completed TODO items of a Timber worktree or repository with `timber todo prune`, keeping items that still have open children. Defaults to the worktree of this session's folder. With dryRun it lists what it would remove and removes nothing.",
+    parameters: obj({
+      scope: opt(
+        union([lit("worktree"), lit("repo"), lit("both")], {
+          description:
+            "Which list to prune: the worktree's own, the one its repository shares, or both (default worktree)",
+        }),
+      ),
+      repo: opt(
+        str({
+          description:
+            "Registered repo, e.g. nnutter/timber; with name, for a worktree other than this session's",
+        }),
+      ),
+      name: opt(
+        str({
+          description:
+            "Worktree/branch name, with repo; a worktree list needs it, a repository's list does not",
+        }),
+      ),
+      dryRun: opt(
+        bool({
+          description: "List what would be removed and remove nothing",
+        }),
+      ),
+    }),
+    execute: async (args, api, context) => {
+      const scope = args.scope ?? "worktree";
+      const namedRepo = (args.repo ?? "").trim();
+      const namedName = (args.name ?? "").trim();
+
+      // A prune names one worktree, or one repository's list, which belongs to
+      // no worktree. A name alone names neither, so it asks for the repository
+      // rather than guess one of several worktrees of that name.
+      if (namedRepo === "" && namedName !== "") {
+        throw new Error(
+          "timber_todo_prune needs repo with name: pass both, or neither to prune the session worktree's list.",
+        );
+      }
+      // The repository's own list needs no worktree; the other two scopes name
+      // one, so they need its name.
+      if (scope !== "repo" && namedRepo !== "" && namedName === "") {
+        throw new Error(
+          `timber_todo_prune needs name to prune ${scope === "both" ? "both lists" : "a worktree's list"}: pass repo and name together.`,
+        );
+      }
+
+      const folder =
+        namedRepo === "" ? (await api.agent(context)).cwd : undefined;
+      let repo = namedRepo;
+      let name = namedName;
+      if (repo === "") {
+        const worktree = await toolWorktree(undefined, undefined, folder);
+        repo = worktree.repo;
+        name = worktree.name;
+      }
+
+      const report = await pruneTodoList(
+        repo,
+        name,
+        scope,
+        args.dryRun === true,
+      );
+      // The counts of the repository lists and of the row changed, so every
+      // open tab reads them again. A dry run changed nothing.
+      if (args.dryRun !== true) await announceState();
+      const target = scope === "repo" ? `@${repo}` : `${name}@${repo}`;
+      return {
+        output: [
+          {
+            type: "text" as const,
+            text: report === "" ? `Nothing to report from ${target}.` : report,
           },
         ],
       };
@@ -3109,6 +3427,54 @@ export default function createTimber(host: unknown, web: Web) {
     }
   });
 
+  // POST todo-prune: remove the completed items of one list and answer with
+  // that list as timber reads it now, or of every repository's list and answer
+  // with the counts of each one. A repository that fails keeps its items; the
+  // others are pruned anyway, and the answer names the failures.
+  web.route(
+    "POST",
+    "todo-prune",
+    async ({ body }): Promise<TodoPruneAnswer> => {
+      const scope = body["scope"] ?? "worktree";
+      if (scope === "all") {
+        let summaries: RepoSummary[];
+        try {
+          summaries = await readRepoSummaries();
+        } catch (error) {
+          return todoRouteError(error);
+        }
+        const failures: string[] = [];
+        for (const summary of summaries) {
+          try {
+            await pruneTodoList(summary.name, "", "repo", false);
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : "prune failed";
+            failures.push(`${summary.name}: ${message}`);
+          }
+        }
+        // The counts of every list changed, so the page reads them again
+        // rather than count what the prunes said they removed.
+        let repositories: RepoSummary[];
+        try {
+          repositories = await readRepoSummaries();
+        } catch (error) {
+          return todoRouteError(error);
+        }
+        return { repositories, failures };
+      }
+      try {
+        const repo = textField(body, "repo");
+        const name = textField(body, "name");
+        const list = todoScopeOf(scope);
+        await pruneTodoList(repo, name, list, false);
+        return await readTodoList(repo, name, list);
+      } catch (error) {
+        return todoRouteError(error);
+      }
+    },
+  );
+
   web.route(
     "POST",
     "remove",
@@ -3244,6 +3610,8 @@ export default function createTimber(host: unknown, web: Web) {
       timberRepoRename,
       timberRepoRemove,
       timberFetch,
+      timberRepoGrep,
+      timberTodoPrune,
       timberStartSession,
     ],
   });

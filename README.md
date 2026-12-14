@@ -8,7 +8,7 @@ Wraps the `timber` CLI on the server (with `gh` for pull requests, and `gh stack
 
 ## Requirements
 
-- [`timber`](https://github.com/nnutter/timber) 0.36.1 or newer on the machine Pi Pocket runs on (`timber pr create`, `timber bump`, `timber repo list --json` for the TODOs page's Overview, `timber todo` for the repository's TODO list, and `timber todo --worktree` for the worktree's list; without `--worktree`, timber shows the repository's list)
+- [`timber`](https://github.com/nnutter/timber) 0.37.0 or newer on the machine Pi Pocket runs on (`timber pr create`, `timber bump`, `timber repo list --json` for the TODOs page's Overview, `timber repo grep` for a search across the repositories, `timber todo` for the repository's TODO list, `timber todo --worktree` for the worktree's list, and `timber todo prune` for its completed items; without `--worktree`, timber shows the repository's list)
 - [`gh`](https://cli.github.com/) signed in, to read and merge pull requests (`gh auth login`)
 - [`gh stack`](https://github.com/github/gh-stack) to merge a stack of pull requests (`gh extension install github/gh-stack`); without it, the page still reads stacks and merges a single PR, but a stack's merge buttons fail with gh's message
 - `git` (for the worktree's commits and push state)
@@ -61,7 +61,7 @@ Write the sidecar again after the files change: it records their hashes.
   The items are the Markdown checkboxes of the worktree's `TODO.md`, or of the `TODO.md` that its repository keeps for every worktree of it: both live in the Git directory, not in the checkout, and `timber todo --path` and `timber todo --worktree --path` resolve them.
   The toggle opens on **Overview**: every registered repository with the counts of the `TODO.md` its worktrees share, the repositories with open tasks first, as `timber repo list --json` summarizes them.
   An alias opens that repository's list in the Repository view, so a repository with no worktree opens too.
-  It changes nothing.
+  **Prune done** in a list's footer, and **Prune all** in the overview's, remove the completed items on two taps, and keep an item that still has open children.
 - **Quotas page** (rail + app menu row): the AI subscription usage `timber quotas --json` reports, one section per plan with each limit's percent used, reset time, and elapsed tick, refreshing every 1, 5, or 10 minutes with a manual refresh.
 - **Open**: opens the worktree's session, or starts a plain one in its folder, titled `name@repo`, when the folder has none.
   The session it opens is the newest one in that folder with that title, so opening a worktree again continues the work left in it, and a person's own session in the same folder does not take over the button.
@@ -94,7 +94,7 @@ Write the sidecar again after the files change: it records their hashes.
   A read that is already running repeats itself, so no row is drawn from a read that began before your push.
   A merge refreshes its own row at once: it fetches that worktree's repository, which is what lets timber call the branch merged, and re-reads that row, so the row offers Delete as soon as the merge lands.
   The other rows keep the state they had.
-- Tools for Pi: `timber_list`, `timber_create`, `timber_pr_create`, `timber_bump`, which bumps a worktree's newest semantic version tag (`major`, `minor`, or `patch`) and pushes it, `timber_remove`, `timber_repo_add`, `timber_repo_rename`, `timber_repo_remove`, `timber_fetch`, and `timber_start_session`, which starts a session in a worktree's folder, linked to the one that asked
+- Tools for Pi: `timber_list`, `timber_create`, which makes one worktree, or the worktree of the same name in each of several repositories with `repos`, `timber_pr_create`, `timber_bump`, which bumps a worktree's newest semantic version tag (`major`, `minor`, or `patch`) and pushes it, `timber_remove`, `timber_repo_add`, `timber_repo_rename`, `timber_repo_remove`, `timber_fetch`, `timber_repo_grep`, which searches the registered repositories at `origin/HEAD`, `timber_todo_prune`, which removes the completed items of a list and keeps an item with open children, and `timber_start_session`, which starts a session in a worktree's folder, linked to the one that asked
   A tool that changes what the page shows tells every open page and the panel to re-read the state at once, so a create, a removal, a fetch, or a repository change shows without waiting for the poll.
   A tool that changes one row reads that row before it tells them, and a fetch or a rename reads every row, because their cached reads are older than the change.
 - Rules for Pi: a session whose folder is a managed worktree is told which worktree it works in, that it changes files only there, and that git writes the repository's data outside the worktree, to open its pull request with `timber_pr_create` rather than `gh pr create`, to get the person's approval before it makes a worktree or starts work in one, and to give the work of other worktrees to linked sessions that `timber_start_session` starts, one per worktree and one in its own for the work that belongs there.
@@ -116,8 +116,11 @@ Write the sidecar again after the files change: it records their hashes.
   The tool's `autoMerge`, and the create form's checkbox, pass `--auto-merge`, so GitHub merges the pull request by itself once its checks pass; every other call merges nothing.
 - A TODO write changes one line of its file: it appends one `- [ ]` line, rewrites one marker, rewrites one item's text, or drops one line.
   An item is named by its line number and its text, so a file that changed under the panel is refused until the panel reads it again.
-- Removing a done task is possible here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is.
+- A prune is the other write: `timber todo prune` rewrites the file itself, so it removes every completed item of a list at once, and keeps an item that still has open children.
+  A person can also remove one done task here, although the `timber-todo` skill tells Pi to keep them; every other line of the file stays as it is, and the panel reads the list again after a prune, because the lines that it held have moved.
 - The module shells out to `timber`, `gh`, and `git` as described above, and reads nothing else off the machine.
+  `timber_repo_grep` reads the registered repositories at their `origin/HEAD`, and its `fetch` reaches their remotes first; it writes no file.
+  `timber_todo_prune` changes the file of the one list that it names, or the file of every registered repository's list from the overview.
 
 ## License
 
