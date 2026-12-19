@@ -1,6 +1,6 @@
 [tools]
 go = "latest"
-hk = "2.16.0"
+hk = "2.18.0"
 node = "latest"
 pkl = "latest"
 prettier = "latest"
@@ -9,7 +9,7 @@ yamlfmt = "latest"
 "github:nnutter/timber" = { version = "latest", minimum_release_age = "0" }
 "github:nnutter/mdlint" = { version = "latest", minimum_release_age = "0" }
 betterleaks = "latest"
-jactionlint = "latest"
+arbitre = "latest"
 shellcheck = "latest"
 shfmt = "latest"
 

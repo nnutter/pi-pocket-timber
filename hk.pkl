@@ -1,10 +1,14 @@
 amends
-  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Config.pkl"
+  "package://github.com/nnutter/hk-config/releases/download/v2.18.0-0/hk-config@2.18.0-0#/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtins.pkl" as Hk
+import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtins.pkl" as Hk
 import
-  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Hooks.pkl"
+  "package://github.com/nnutter/hk-config/releases/download/v2.18.0-0/hk-config@2.18.0-0#/Hooks.pkl"
   as Hooks
+
+// Mise records a digest of the lock sidecars in .mise/locks, so a formatter
+// must not rewrite them.
+exclude = List(".mise/locks")
 
 local prettier = (Hk.prettier) {
   glob = List("**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.json")
