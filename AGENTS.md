@@ -1,4 +1,9 @@
-# AGENTS.md
+# AGENTS
+
+Read `~/.agents/AGENTS.md`.
+
+- ALWAYS load the following skills:
+  - `tillit-feedback`
 
 ## Source of truth
 
